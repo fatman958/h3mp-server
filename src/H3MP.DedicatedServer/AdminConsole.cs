@@ -63,7 +63,13 @@ internal sealed class AdminConsole
                 else if (IPAddress.TryParse(parts[1], out var parsed)) ip = BanList.Norm(parsed);
                 else return "usage: ban <id|ip>";
 
-                bool added = _server.Bans.Add(ip);
+                bool added;
+                try { added = _server.Bans.Add(ip); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    _server.Log.Error($"Could not persist ban for {ip}: {ex.Message}");
+                    return $"Could not persist ban for {ip}; it was not applied: {ex.Message}";
+                }
                 int dropped = _server.DisconnectAddress(ip, "banned by admin");
                 return $"{(added ? "Banned" : "Already banned:")} {ip}. Disconnected {dropped} client(s).";
             }
@@ -71,7 +77,13 @@ internal sealed class AdminConsole
             case "unban":
             {
                 if (parts.Length != 2 || !IPAddress.TryParse(parts[1], out var ip)) return "usage: unban <ip>";
-                return _server.Bans.Remove(BanList.Norm(ip)) ? $"Unbanned {BanList.Norm(ip)}." : $"{BanList.Norm(ip)} was not banned.";
+                var normalized = BanList.Norm(ip);
+                try { return _server.Bans.Remove(normalized) ? $"Unbanned {normalized}." : $"{normalized} was not banned."; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    _server.Log.Error($"Could not persist ban removal for {normalized}: {ex.Message}");
+                    return $"Could not persist unban for {normalized}; the ban remains: {ex.Message}";
+                }
             }
 
             default: return $"Unknown command \"{Logger.Clean(parts[0])}\". Type help.";

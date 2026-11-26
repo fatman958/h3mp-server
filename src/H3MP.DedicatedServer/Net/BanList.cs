@@ -29,14 +29,22 @@ public sealed class BanList
     public bool Add(IPAddress a)
     {
         bool added = _set.Add(Norm(a));
-        if (added) Save();
+        if (added)
+        {
+            try { Save(); }
+            catch { _set.Remove(Norm(a)); throw; }
+        }
         return added;
     }
 
     public bool Remove(IPAddress a)
     {
         bool removed = _set.Remove(Norm(a));
-        if (removed) Save();
+        if (removed)
+        {
+            try { Save(); }
+            catch { _set.Add(Norm(a)); throw; }
+        }
         return removed;
     }
 
@@ -56,15 +64,10 @@ public sealed class BanList
     private void Save()
     {
         if (_path == null) return;
-        try
-        {
-            string tmp = _path + ".tmp";
-            File.WriteAllLines(tmp, All.Select(a => a.ToString()));
-            File.Move(tmp, _path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The ban still applies for this run; it just won't survive a restart.
-        }
+        string fullPath = Path.GetFullPath(_path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        string tmp = fullPath + ".tmp";
+        File.WriteAllLines(tmp, All.Select(a => a.ToString()));
+        File.Move(tmp, fullPath, overwrite: true);
     }
 }

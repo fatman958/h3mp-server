@@ -500,6 +500,15 @@ try
               "ban file loads (comments and junk ignored, IPv4-mapped form normalized)");
         bl.Add(System.Net.IPAddress.Parse("10.5.5.5"));
         Check(new BanList(banPath).Contains(System.Net.IPAddress.Parse("10.5.5.5")), "bans persist across restarts");
+
+        string blockedDir = Path.Combine(logDir, "not-a-directory");
+        File.WriteAllText(blockedDir, "block");
+        var failingBans = new BanList(Path.Combine(blockedDir, "bans.txt"));
+        bool saveFailed = false;
+        try { failingBans.Add(System.Net.IPAddress.Loopback); }
+        catch (IOException) { saveFailed = true; }
+        Check(saveFailed && !failingBans.Contains(System.Net.IPAddress.Loopback),
+              "failed ban persistence is surfaced and does not leave a success-shaped in-memory ban");
         try { Directory.Delete(logDir, true); } catch { }
 
         Section("Graceful shutdown");
