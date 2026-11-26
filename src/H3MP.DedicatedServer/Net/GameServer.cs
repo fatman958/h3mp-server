@@ -39,6 +39,7 @@ public sealed class GameServer
     private readonly CancellationTokenSource _cts = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<Task> _tasks = new();
+    private readonly SemaphoreSlim _metricsSlots = new(32);
     private TcpListener? _tcp;
     private UdpClient? _udp;
     private HttpListener? _metrics;
@@ -120,7 +121,7 @@ public sealed class GameServer
     }
 
     /// <summary>Run an action on the game-loop thread. Safe to call from any thread.</summary>
-    public void Post(Action action) => _loop.Writer.TryWrite(action);
+    public bool Post(Action action) => _loop.Writer.TryWrite(action);
 
     // ------------------------------------------------------------------ background tasks
 
@@ -149,14 +150,27 @@ public sealed class GameServer
             try { context = await _metrics.GetContextAsync().ConfigureAwait(false); }
             catch (HttpListenerException) { break; }
             catch (ObjectDisposedException) { break; }
-            _ = Task.Run(() => ServeMetricsContext(context));
+            if (!_metricsSlots.Wait(0))
+            {
+                context.Response.StatusCode = 503;
+                context.Response.Close();
+                continue;
+            }
+            _ = ServeMetricsContextAsync(context);
         }
     }
 
-    private async void ServeMetricsContext(HttpListenerContext context)
+    private async Task ServeMetricsContextAsync(HttpListenerContext context)
     {
         try
         {
+            if (!string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.StatusCode = 405;
+                context.Response.Headers[HttpResponseHeader.Allow] = "GET";
+                return;
+            }
+
             string path = context.Request.Url?.AbsolutePath ?? "/";
             string body;
             string contentType;
@@ -165,22 +179,44 @@ public sealed class GameServer
                 body = "ok\n";
                 contentType = "text/plain";
             }
-            else
+            else if (path == "/metrics")
             {
-                var tcs = new TaskCompletionSource<string>();
-                Post(() => tcs.SetResult(BuildMetrics()));
-                body = await tcs.Task.ConfigureAwait(false);
+                var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!Post(() => tcs.TrySetResult(BuildMetrics())))
+                {
+                    context.Response.StatusCode = 503;
+                    return;
+                }
+                body = await tcs.Task.WaitAsync(_cts.Token).ConfigureAwait(false);
                 contentType = "text/plain; version=0.0.4";
             }
+            else
+            {
+                context.Response.StatusCode = 404;
+                return;
+            }
+
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(body);
             context.Response.StatusCode = 200;
             context.Response.ContentType = contentType;
             context.Response.ContentLength64 = bytes.Length;
             await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
         }
-        catch (HttpListenerException) { }
-        catch (ObjectDisposedException) { }
-        finally { context.Response.Close(); }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpListenerException or IOException or ObjectDisposedException)
+        {
+            Log.Debug($"Metrics request ended before its response completed: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Metrics request failed: {ex}");
+        }
+        finally
+        {
+            try { context.Response.Close(); }
+            catch (Exception ex) { Log.Debug($"Could not close metrics response: {ex.Message}"); }
+            _metricsSlots.Release();
+        }
     }
 
     private string BuildMetrics()

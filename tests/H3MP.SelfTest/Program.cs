@@ -427,6 +427,30 @@ try
         X.Dispose(); Y.Dispose();
         await full.StopAsync();
 
+        Section("Metrics HTTP endpoints");
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        int metricsPort = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        var metricsCfg = new ServerConfig { Port = 0, MetricsPort = metricsPort, MetricsListenAddress = "127.0.0.1", MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
+        var metricsServer = new GameServer(metricsCfg, new Logger { Min = LogLevel.Error });
+        metricsServer.Start();
+        using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) })
+        {
+            var health = await http.GetAsync($"http://127.0.0.1:{metricsPort}/healthz");
+            Check(health.StatusCode == System.Net.HttpStatusCode.OK && await health.Content.ReadAsStringAsync() == "ok\n",
+                  "health endpoint returns a successful response");
+            var metrics = await http.GetAsync($"http://127.0.0.1:{metricsPort}/metrics");
+            string metricsBody = await metrics.Content.ReadAsStringAsync();
+            Check(metrics.StatusCode == System.Net.HttpStatusCode.OK &&
+                  metricsBody.Contains("h3mp_object_sync_waiters 0"),
+                  "metrics endpoint includes pending object-sync waiters");
+            var missing = await http.GetAsync($"http://127.0.0.1:{metricsPort}/missing");
+            Check(missing.StatusCode == System.Net.HttpStatusCode.NotFound,
+                  "unknown metrics paths return 404 rather than server metrics");
+        }
+        await metricsServer.StopAsync();
+
         Section("Per-IP connection limit and bans");
         var limCfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 2, MaxConnectsPerIpPerMinute = 0, BanFile = null };
         var lim = new GameServer(limCfg, new Logger { Min = LogLevel.Error });
