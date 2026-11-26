@@ -64,7 +64,7 @@ public sealed class ServerConfig
 
     public static ServerConfig Load(string? path)
     {
-        if (path == null || !File.Exists(path)) return new ServerConfig();
+        if (path == null) return new ServerConfig();
         var opts = new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true,

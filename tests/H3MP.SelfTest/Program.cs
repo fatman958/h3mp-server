@@ -95,6 +95,11 @@ try
         Check(normalized.ServerName == "Default Server Name" && normalized.MinimumLogLevel == "Info" &&
               normalized.NameplateMode == 2 && normalized.RadarMode == 0,
               "nullable and out-of-range configuration values normalize safely");
+
+        bool missingConfigReported = false;
+        try { ServerConfig.Load(Path.Combine(Path.GetTempPath(), $"h3mp-missing-{Guid.NewGuid():N}.json")); }
+        catch (FileNotFoundException) { missingConfigReported = true; }
+        Check(missingConfigReported, "an explicitly configured but missing config file is reported");
     }
 
     // ------------------------------------------------------------------------------------------
