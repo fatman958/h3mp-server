@@ -13,7 +13,13 @@ internal sealed class H3mpClientEmulator
     private readonly int _expectedSyncRequests;
     private readonly int _expectedPeerNotifications;
     private readonly float _peerSpacing;
-    private readonly Channel<WirePacket> _incoming = Channel.CreateUnbounded<WirePacket>();
+    private readonly Channel<WirePacket> _incoming = Channel.CreateBounded<WirePacket>(
+        new BoundedChannelOptions(64)
+        {
+            SingleReader = true,
+            SingleWriter = true,
+            FullMode = BoundedChannelFullMode.Wait
+        });
     private readonly TaskCompletionSource _joined = NewSignal();
     private readonly TaskCompletionSource _expectedSyncComplete;
     private readonly TaskCompletionSource _allPeersSeen;

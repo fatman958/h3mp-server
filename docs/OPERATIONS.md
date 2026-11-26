@@ -20,6 +20,9 @@ CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, 
 Players behind one NAT share an IP: raise `MaxConnectionsPerIp` if a household needs more than 4 slots.
 The internal dispatch queue is bounded (256 work items / 64 MiB of queued network payload): TCP
 readers backpressure when full, while excess UDP datagrams are dropped and counted in metrics.
+Each TCP client's outbound queue is bounded to 65,536 messages and 16 MiB; a client exceeding
+either limit is disconnected as too slow. The standalone client emulator also applies bounded
+backpressure while processing incoming TCP packets.
 
 ## Diagnostics
 

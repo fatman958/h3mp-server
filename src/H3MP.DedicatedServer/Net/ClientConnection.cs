@@ -15,11 +15,17 @@ internal readonly record struct QueuedUdp(string? Key, byte[] Framed);
 /// </summary>
 public sealed class ClientConnection
 {
+    private const int MaxQueuedMessages = 65_536;
     private const long MaxQueuedBytes = 16L * 1024 * 1024;
 
     private readonly GameServer _server;
     private readonly NetworkStream _stream;
-    private readonly Channel<byte[]> _out = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<byte[]> _out = Channel.CreateBounded<byte[]>(
+        new BoundedChannelOptions(MaxQueuedMessages)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.Wait
+        });
     private long _queuedBytes;
     private int _closed;
 
