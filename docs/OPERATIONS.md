@@ -16,6 +16,8 @@
 
 CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, plus the existing options.
 Players behind one NAT share an IP: raise `MaxConnectionsPerIp` if a household needs more than 4 slots.
+The internal dispatch queue is bounded (256 work items / 64 MiB of queued network payload): TCP
+readers backpressure when full, while excess UDP datagrams are dropped and counted in metrics.
 
 ## Diagnostics
 

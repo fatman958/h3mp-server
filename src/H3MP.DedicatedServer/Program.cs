@@ -98,11 +98,12 @@ if (!noConsole)
             while ((line = await Console.In.ReadLineAsync()) != null)
             {
                 string cmd = line;
-                server.Post(() =>
+                if (!await server.PostAsync(() =>
                 {
                     string output = admin.Execute(cmd);
                     if (output.Length > 0) Console.WriteLine(output);
-                });
+                }))
+                    break;
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }

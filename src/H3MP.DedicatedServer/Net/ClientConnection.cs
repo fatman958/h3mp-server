@@ -70,10 +70,15 @@ public sealed class ClientConnection
         }
         if (Interlocked.Add(ref _queuedBytes, framed.Length) > MaxQueuedBytes)
         {
-            _server.Post(() => _server.Disconnect(this, "send queue overflow (client too slow)"));
+            Interlocked.Add(ref _queuedBytes, -framed.Length);
+            _server.RequestDisconnect(this, "send queue overflow (client too slow)");
             return;
         }
-        _out.Writer.TryWrite(framed);
+        if (!_out.Writer.TryWrite(framed))
+        {
+            Interlocked.Add(ref _queuedBytes, -framed.Length);
+            _server.RequestDisconnect(this, "send queue closed");
+        }
     }
 
     /// <summary>Idempotent. Stops I/O and closes the socket.</summary>
@@ -107,7 +112,7 @@ public sealed class ClientConnection
                 int n = await _stream.ReadAsync(acc.AsMemory(end)).ConfigureAwait(false);
                 if (n == 0)
                 {
-                    _server.Post(() => _server.Disconnect(this, "connection closed by client"));
+                    await _server.PostAsync(() => _server.Disconnect(this, "connection closed by client")).ConfigureAwait(false);
                     return;
                 }
                 end += n;
@@ -117,21 +122,29 @@ public sealed class ClientConnection
                     int len = BinaryPrimitives.ReadInt32LittleEndian(acc.AsSpan(start));
                     if (len <= 0 || len > _server.Config.MaxPacketBytes)
                     {
-                        _server.Post(() => _server.Disconnect(this, $"invalid packet length {len}"));
+                        await _server.PostAsync(() => _server.Disconnect(this, $"invalid packet length {len}")).ConfigureAwait(false);
                         return;
                     }
                     if (end - start - 4 < len) break;   // wait for the rest of this frame
 
                     byte[] payload = acc.AsSpan(start + 4, len).ToArray();
                     start += 4 + len;
-                    _server.Post(() => _server.HandlePacket(this, payload, udp: false));
+                    if (!await _server.PostNetworkAsync(
+                            () => _server.HandlePacket(this, payload, udp: false), payload.Length)
+                            .ConfigureAwait(false))
+                    {
+                        Close();
+                        return;
+                    }
                 }
                 if (start == end) start = end = 0;
             }
         }
         catch (Exception ex)
         {
-            if (!Closed) _server.Post(() => _server.Disconnect(this, "read error: " + ex.Message));
+            if (!Closed)
+                await _server.PostAsync(() => _server.Disconnect(this, "read error: " + ex.Message))
+                    .ConfigureAwait(false);
         }
     }
 
@@ -147,7 +160,9 @@ public sealed class ClientConnection
         }
         catch (Exception ex)
         {
-            if (!Closed) _server.Post(() => _server.Disconnect(this, "send failed: " + ex.Message));
+            if (!Closed)
+                await _server.PostAsync(() => _server.Disconnect(this, "send failed: " + ex.Message))
+                    .ConfigureAwait(false);
         }
     }
 }

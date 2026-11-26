@@ -13,12 +13,15 @@ namespace H3MP.DedicatedServer.Net;
 /// UDP socket on the same port; slot IDs 1..MaxClientCount, ID 0 is the absent "host player"), but
 /// with no Unity/game dependency.
 ///
-/// Threading: socket tasks post work onto a single-reader channel; ONE loop task runs all handlers
-/// and the tick, so server state (rooms, slots, queues) needs no locking.
+/// Threading: socket tasks post work onto a bounded single-reader channel; TCP readers await capacity
+/// and UDP datagrams are dropped on saturation. ONE loop task runs all handlers and the tick, so
+/// server state (rooms, slots, queues) needs no locking.
 /// </summary>
 public sealed class GameServer
 {
     public const int UdpMtu = 1300;   // same batching budget as upstream ServerSend.SendBatchedPackets
+    private const int MaxQueuedLoopActions = 256;
+    private const int MaxQueuedNetworkBytes = 64 * 1024 * 1024;
 
     public ServerConfig Config { get; }
     public Logger Log { get; }
@@ -35,7 +38,14 @@ public sealed class GameServer
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<string, long> _udpDrops = new(StringComparer.Ordinal);
     private readonly ClientHandlers _handlers = new();
-    private readonly Channel<Action> _loop = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<LoopWork> _loop = Channel.CreateBounded<LoopWork>(
+        new BoundedChannelOptions(MaxQueuedLoopActions)
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+            SingleWriter = false,
+        });
+    private readonly NetworkByteBudget _queuedNetworkBytes = new(MaxQueuedNetworkBytes);
     private readonly CancellationTokenSource _cts = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<Task> _tasks = new();
@@ -47,6 +57,61 @@ public sealed class GameServer
     private readonly Dictionary<System.Net.IPAddress, Queue<long>> _recentConnects = new();   // source IP -> recent connect times (ms)
     private long _lastSweepMs;
     private int _rejectedSinceSweep;
+    private long _udpQueueDrops;
+
+    private readonly record struct LoopWork(Action Action, int NetworkBytes);
+
+    private sealed class NetworkByteBudget
+    {
+        private readonly object _gate = new();
+        private readonly Queue<(int Bytes, TaskCompletionSource Ready)> _waiters = new();
+        private int _available;
+
+        public NetworkByteBudget(int capacity)
+        {
+            _available = capacity;
+        }
+
+        public bool TryReserve(int bytes)
+        {
+            lock (_gate)
+            {
+                if (_waiters.Count > 0 || bytes > _available) return false;
+                _available -= bytes;
+                return true;
+            }
+        }
+
+        public ValueTask ReserveAsync(int bytes)
+        {
+            lock (_gate)
+            {
+                if (_waiters.Count == 0 && bytes <= _available)
+                {
+                    _available -= bytes;
+                    return ValueTask.CompletedTask;
+                }
+
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Enqueue((bytes, ready));
+                return new ValueTask(ready.Task);
+            }
+        }
+
+        public void Release(int bytes)
+        {
+            lock (_gate)
+            {
+                _available += bytes;
+                while (_waiters.TryPeek(out var waiter) && waiter.Bytes <= _available)
+                {
+                    _waiters.Dequeue();
+                    _available -= waiter.Bytes;
+                    waiter.Ready.TrySetResult();
+                }
+            }
+        }
+    }
 
     public GameServer(ServerConfig config, Logger? log = null)
     {
@@ -106,9 +171,9 @@ public sealed class GameServer
     public async Task StopAsync()
     {
         Log.Info("Shutting down...");
-        Post(() => ServerSend.ServerClosed(this));
+        await PostAsync(() => ServerSend.ServerClosed(this));
         await Task.Delay(250);                       // give the serverClosed packets a moment to flush
-        Post(() => { foreach (var c in _slots) c?.Close(); });
+        await PostAsync(() => { foreach (var c in _slots) c?.Close(); });
         await Task.Delay(50);
 
         _cts.Cancel();
@@ -121,7 +186,51 @@ public sealed class GameServer
     }
 
     /// <summary>Run an action on the game-loop thread. Safe to call from any thread.</summary>
-    public bool Post(Action action) => _loop.Writer.TryWrite(action);
+    public bool Post(Action action) => _loop.Writer.TryWrite(new LoopWork(action, 0));
+
+    public async ValueTask<bool> PostAsync(Action action)
+    {
+        try
+        {
+            await _loop.Writer.WriteAsync(new LoopWork(action, 0)).ConfigureAwait(false);
+            return true;
+        }
+        catch (ChannelClosedException) { return false; }
+    }
+
+    internal bool TryPostNetwork(Action action, int networkBytes)
+    {
+        if (networkBytes < 0 || networkBytes > MaxQueuedNetworkBytes) return false;
+        if (networkBytes > 0 && !_queuedNetworkBytes.TryReserve(networkBytes)) return false;
+        if (_loop.Writer.TryWrite(new LoopWork(action, networkBytes))) return true;
+        if (networkBytes > 0) _queuedNetworkBytes.Release(networkBytes);
+        return false;
+    }
+
+    internal async ValueTask<bool> PostNetworkAsync(Action action, int networkBytes)
+    {
+        if (networkBytes < 0 || networkBytes > MaxQueuedNetworkBytes) return false;
+        bool reserved = false;
+        try
+        {
+            if (networkBytes > 0)
+            {
+                await _queuedNetworkBytes.ReserveAsync(networkBytes).ConfigureAwait(false);
+                reserved = true;
+            }
+            await _loop.Writer.WriteAsync(new LoopWork(action, networkBytes)).ConfigureAwait(false);
+            reserved = false;
+            return true;
+        }
+        catch (ChannelClosedException) { return false; }
+        finally
+        {
+            if (reserved) _queuedNetworkBytes.Release(networkBytes);
+        }
+    }
+
+    internal void RequestDisconnect(ClientConnection connection, string reason)
+        => _ = PostNetworkAsync(() => Disconnect(connection, reason), 0);
 
     // ------------------------------------------------------------------ background tasks
 
@@ -152,8 +261,15 @@ public sealed class GameServer
             catch (ObjectDisposedException) { break; }
             if (!_metricsSlots.Wait(0))
             {
-                context.Response.StatusCode = 503;
-                context.Response.Close();
+                try
+                {
+                    context.Response.StatusCode = 503;
+                    context.Response.Close();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+                {
+                    Log.Debug($"Could not return metrics overload response: {ex.Message}");
+                }
                 continue;
             }
             _ = ServeMetricsContextAsync(context);
@@ -238,6 +354,9 @@ public sealed class GameServer
         sb.AppendLine("# TYPE h3mp_udp_datagrams_dropped_total counter");
         foreach (var pair in _udpDrops)
             sb.AppendLine($"h3mp_udp_datagrams_dropped_total{{reason=\"{pair.Key}\"}} {pair.Value}");
+        sb.AppendLine("# HELP h3mp_udp_queue_drops_total UDP datagrams dropped when bounded game-loop work is full.");
+        sb.AppendLine("# TYPE h3mp_udp_queue_drops_total counter");
+        sb.AppendLine($"h3mp_udp_queue_drops_total {Interlocked.Read(ref _udpQueueDrops)}");
         sb.AppendLine("# HELP h3mp_unhandled_packets_total Unhandled client packet occurrences.");
         sb.AppendLine("# TYPE h3mp_unhandled_packets_total counter");
         foreach (var pair in _unhandled)
@@ -249,10 +368,15 @@ public sealed class GameServer
     {
         try
         {
-            await foreach (var action in _loop.Reader.ReadAllAsync())
+            await foreach (var work in _loop.Reader.ReadAllAsync())
             {
-                try { action(); }
+                try { work.Action(); }
                 catch (Exception ex) { Log.Error("Unhandled error on game loop: " + ex); }
+                finally
+                {
+                    if (work.NetworkBytes > 0)
+                        _queuedNetworkBytes.Release(work.NetworkBytes);
+                }
             }
         }
         catch (OperationCanceledException) { }
@@ -267,7 +391,8 @@ public sealed class GameServer
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
             catch (SocketException ex) { Log.Debug("Accept failed: " + ex.Message); await Task.Delay(10); continue; }
-            Post(() => OnAccepted(client));
+            if (!await PostNetworkAsync(() => OnAccepted(client), 0))
+                client.Close();
         }
     }
 
@@ -286,7 +411,12 @@ public sealed class GameServer
                 await Task.Delay(10);
                 continue;
             }
-            Post(() => OnUdpDatagram(r.Buffer, r.RemoteEndPoint));
+            if (!TryPostNetwork(() => OnUdpDatagram(r.Buffer, r.RemoteEndPoint), r.Buffer.Length))
+            {
+                long dropped = Interlocked.Increment(ref _udpQueueDrops);
+                if (dropped == 1 || dropped % 100 == 0)
+                    Log.Debug($"Dropped UDP datagrams because the game-loop queue is full: {dropped}.");
+            }
         }
     }
 
@@ -298,7 +428,8 @@ public sealed class GameServer
             while (await timer.WaitForNextTickAsync(_cts.Token))
             {
                 if (Interlocked.Exchange(ref _tickQueued, 1) == 1) continue;   // loop is behind; don't pile up ticks
-                Post(() => { Volatile.Write(ref _tickQueued, 0); Tick(); });
+                if (!Post(() => { Volatile.Write(ref _tickQueued, 0); Tick(); }))
+                    Volatile.Write(ref _tickQueued, 0);
             }
         }
         catch (OperationCanceledException) { }

@@ -39,4 +39,6 @@
 ## Concurrency contract
 
 `GameServer`, `Rooms`, `PlayerInfo`, `ClientConnection.Player/UdpQueue` are **loop-thread only**.
-From any other thread use `server.Post(() => ...)`. `ClientConnection.SendTcp` is thread-safe.
+From any other thread use `server.PostAsync(() => ...)` for required work, or check the result of
+`server.Post(() => ...)` for best-effort work. The channel is bounded; TCP readers wait for capacity
+and UDP datagrams are dropped when it is full. `ClientConnection.SendTcp` is thread-safe.

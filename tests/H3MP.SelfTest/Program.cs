@@ -292,6 +292,26 @@ try
         await A.SendTcpRaw(new W(ClientPackets.ping).L(1).Framed().Concat(new W(ClientPackets.ping).L(2).Framed()).ToArray());
         Check((await A.ExpectTcp(ServerPackets.ping)).L() == 1 && (await A.ExpectTcp(ServerPackets.ping)).L() == 2,
               "two packets in one TCP write are both processed, in order");
+
+        using var releaseLoop = new ManualResetEventSlim();
+        var loopEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Check(server.Post(() => { loopEntered.TrySetResult(); releaseLoop.Wait(); }),
+              "test can pause the game loop to exercise inbound backpressure");
+        try
+        {
+            await loopEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            const int burstCount = 400;
+            byte[] burst = Enumerable.Range(1, burstCount)
+                .SelectMany(i => new W(ClientPackets.ping).L(i).Framed()).ToArray();
+            await A.SendTcpRaw(burst);
+            await Task.Delay(100);
+        }
+        finally { releaseLoop.Set(); }
+
+        var pressureReplies = await A.Drain(A.Tcp, 3000);
+        Check(pressureReplies.Count == 400 &&
+              new R(pressureReplies[^1].body).L() == 400,
+              "bounded game-loop queue backpressures TCP without losing packet order");
     }
 
     // ------------------------------------------------------------------------------------------
