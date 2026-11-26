@@ -11,6 +11,8 @@
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
 | `MaxConnectsPerIpPerMinute` | 30 | new connections per source IP per minute, 0 = off |
 | `MaxPacketsPerSecond` | 10000 | per client, counts batch items and unimplemented packets, 0 = off |
+| `MaxTrackedObjects` | 10000 | maximum number of tracked objects cached by the server |
+| `MaxObjectCacheBytes` | 134217728 | maximum total bytes retained by the tracked-object cache |
 | `PassthroughRelay` | `false` | enable experimental raw relays for unimplemented gameplay packets; see [PASSTHROUGH.md](PASSTHROUGH.md) |
 | `MetricsPort` | 0 | optional HTTP port for `/metrics` and `/healthz`; 0 = disabled |
 

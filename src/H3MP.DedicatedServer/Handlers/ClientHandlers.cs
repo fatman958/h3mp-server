@@ -62,7 +62,21 @@ internal sealed class ClientHandlers
     {
         string s = p.ReadString();
         if (s.Length > max) throw new ProtocolException($"{what} too long ({s.Length} > {max}).");
+        if (s.Any(char.IsControl)) throw new ProtocolException($"{what} contains control characters.");
         return s;
+    }
+
+    private static void RequireFinite(Vec3 value, string what)
+    {
+        if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) || !float.IsFinite(value.Z))
+            throw new ProtocolException($"{what} contains a non-finite value.");
+    }
+
+    private static void RequireFinite(Quat value, string what)
+    {
+        if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) ||
+            !float.IsFinite(value.Z) || !float.IsFinite(value.W))
+            throw new ProtocolException($"{what} contains a non-finite value.");
     }
 
     // ------------------------------------------------------------------------------------
@@ -106,7 +120,20 @@ internal sealed class ClientHandlers
         float health = p.ReadFloat();
         int maxHealth = p.ReadInt();
         short extraLen = p.ReadShort();
-        if (extraLen < 0 || extraLen > p.UnreadLength) throw new ProtocolException($"bad additional-data length {extraLen}.");
+        if (!float.IsFinite(health)) throw new ProtocolException("health is not finite.");
+        if (extraLen < 0 || extraLen != p.UnreadLength) throw new ProtocolException($"bad additional-data length {extraLen}.");
+        p.ReadBytes(extraLen);
+
+        RequireFinite(pos, "position");
+        RequireFinite(rot, "rotation");
+        RequireFinite(headPos, "head position");
+        RequireFinite(headRot, "head rotation");
+        RequireFinite(torsoPos, "torso position");
+        RequireFinite(torsoRot, "torso rotation");
+        RequireFinite(lPos, "left-hand position");
+        RequireFinite(lRot, "left-hand rotation");
+        RequireFinite(rPos, "right-hand position");
+        RequireFinite(rRot, "right-hand rotation");
 
         player.Position = pos; player.Rotation = rot;
         player.HeadPos = headPos; player.HeadRot = headRot;

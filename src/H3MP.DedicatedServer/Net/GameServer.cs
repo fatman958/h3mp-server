@@ -344,6 +344,9 @@ public sealed class GameServer
         sb.AppendLine("# HELP h3mp_object_registry_entries Objects currently tracked.");
         sb.AppendLine("# TYPE h3mp_object_registry_entries gauge");
         sb.AppendLine($"h3mp_object_registry_entries {Objects.Count}");
+        sb.AppendLine("# HELP h3mp_object_registry_bytes Bytes retained by the tracked-object cache.");
+        sb.AppendLine("# TYPE h3mp_object_registry_bytes gauge");
+        sb.AppendLine($"h3mp_object_registry_bytes {Objects.CachedBytes}");
         sb.AppendLine("# HELP h3mp_object_sync_waiters Peer object-sync responses still pending.");
         sb.AppendLine("# TYPE h3mp_object_sync_waiters gauge");
         sb.AppendLine($"h3mp_object_sync_waiters {PendingObjectSyncCount}");
@@ -830,6 +833,11 @@ public sealed class GameServer
             }
 
             byte[] fullObject = body.AsSpan(1).ToArray();
+            if (!Objects.CanStore(trackedId, fullObject.Length, Config.MaxTrackedObjects, Config.MaxObjectCacheBytes))
+            {
+                Log.Debug($"Ignoring object sync snapshot that exceeds cache limits id={trackedId} source={conn.Id}.");
+                return;
+            }
             Objects.Update(trackedId, conn.Id, scene, instance,
                            (int)ServerPackets.trackedObject, fullObject);
             Log.Debug($"Object registry update id={trackedId} controller={controller} scene={Logger.Clean(scene)}/{instance} source={conn.Id} type={Logger.Clean(typeId)}.");
@@ -913,6 +921,12 @@ public sealed class GameServer
         if (controller != conn.Id || scene != conn.Player!.Scene || instance != conn.Player.Instance)
         {
             Log.Debug($"Ignoring tracked object registration with invalid owner/room source={conn.Id} controller={controller} scene={Logger.Clean(scene)}/{instance}.");
+            return;
+        }
+
+        if (!Objects.CanStore(-1, body.Length, Config.MaxTrackedObjects, Config.MaxObjectCacheBytes))
+        {
+            Log.Debug($"Rejecting tracked object registration because the cache limit is reached (client={conn.Id}, entries={Objects.Count}, bytes={Objects.CachedBytes}).");
             return;
         }
 

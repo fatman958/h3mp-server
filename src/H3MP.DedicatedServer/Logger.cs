@@ -104,8 +104,9 @@ public sealed class Logger : IDisposable
     }
 
     /// <summary>Make untrusted text (usernames, scene names) safe to print on one log line.</summary>
-    public static string Clean(string s, int max = 64)
+    public static string Clean(string? s, int max = 64)
     {
+        if (string.IsNullOrEmpty(s)) return "";
         var chars = s.Length > max ? s[..max] : s;
         return string.Create(chars.Length, chars, (span, src) =>
         {

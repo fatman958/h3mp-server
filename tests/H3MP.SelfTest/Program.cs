@@ -80,11 +80,26 @@ try
         threw = false;
         try { Packet.Parse(new byte[] { 0xFF, 0xFF, 0xFF, 0x7F }).ReadString(); } catch (ProtocolException) { threw = true; }
         Check(threw, "oversized string length raises ProtocolException");
+
+        var objectCache = new ObjectRegistry();
+        objectCache.Update(5, 1, "S", 0, (int)ServerPackets.trackedObject, new byte[8]);
+        Check(objectCache.CachedBytes == 8 &&
+              objectCache.CanStore(5, 16, maxObjects: 1, maxBytes: 16) &&
+              !objectCache.CanStore(5, 17, maxObjects: 1, maxBytes: 16),
+              "tracked-object cache accounts replacement payloads against its byte limit");
+        objectCache.Remove(5);
+        Check(objectCache.CachedBytes == 0, "removing an object releases its cached-byte budget");
+
+        var normalized = new ServerConfig { ServerName = null!, MinimumLogLevel = null!, NameplateMode = 7, RadarMode = -1 };
+        normalized.Normalize();
+        Check(normalized.ServerName == "Default Server Name" && normalized.MinimumLogLevel == "Info" &&
+              normalized.NameplateMode == 2 && normalized.RadarMode == 0,
+              "nullable and out-of-range configuration values normalize safely");
     }
 
     // ------------------------------------------------------------------------------------------
     Check(!new ServerConfig().PassthroughRelay, "opaque packet relay is disabled by default");
-    var cfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true };
+    var cfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024 };
     var server = new GameServer(cfg, log);
     server.Start();
     int port = server.Port;
@@ -241,6 +256,15 @@ try
 
     Section("Tracked object registration");
     {
+        await A.SendTcp(new W(ClientPackets.trackedObject)
+            .I(-1).S("OversizedObject").I(A.Id).I(A.Id).I(-1).I(16)
+            .S("Arena").I(7).B(false).I(1233).B(true).Raw(new byte[1024 * 1024]).Framed());
+        await Task.Delay(50);
+        Check(await OnLoop(server, () => server.Objects.Count) == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0 &&
+              (await B.Drain(B.Tcp, 100)).Count == 0,
+              "tracked-object payloads above the cache byte cap are not retained or relayed");
+
         var request = new W(ClientPackets.trackedObject)
             .I(-1).S("ExampleObject").I(A.Id).I(A.Id).I(-1).I(17)
             .S("Arena").I(7).B(false).I(1234).B(true)
@@ -264,6 +288,14 @@ try
         Check(await OnLoop(server, () => server.Objects.Count) == 1 &&
               (await A.Drain(A.Tcp, 100)).Count == 0,
               "client cannot register an object owned by another player");
+
+        await A.SendTcp(new W(ClientPackets.trackedObject)
+            .I(-1).S("OverLimitObject").I(A.Id).I(A.Id).I(-1).I(19)
+            .S("Arena").I(7).B(false).I(1236).B(true).Framed());
+        await Task.Delay(50);
+        Check(await OnLoop(server, () => server.Objects.Count) == 1 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "server refuses new tracked objects after its configured cache limit");
 
         var cached = await OnLoop(server, () => server.Objects.Get(trackedId));
         bool replayClearsLocalIndex = false;
@@ -317,6 +349,14 @@ try
     // ------------------------------------------------------------------------------------------
     Section("Hostile / unexpected input");
     {
+        A.SendUdpBatched(State(float.NaN).Framed());
+        byte[] badExtraLength = State(1).Framed();
+        BinaryPrimitives.WriteInt16LittleEndian(badExtraLength.AsSpan(badExtraLength.Length - sizeof(short)), 1);
+        A.SendUdpBatched(badExtraLength);
+        await Task.Delay(100);
+        Check((await B.Drain(B.Udp, 100)).Count == 0,
+              "non-finite player state and inconsistent extra-data lengths are not relayed");
+
         await A.SendTcp(new W(ClientPackets.playerScene).I(9999).Raw(new byte[] { 1, 2, 3 }).Framed());
         await A.SendTcp(new W(ClientPackets.ping).L(7).Framed());
         Check((await A.ExpectTcp(ServerPackets.ping)).L() == 7, "malformed packet is dropped; connection and server survive");

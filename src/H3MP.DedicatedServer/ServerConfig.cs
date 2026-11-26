@@ -46,6 +46,10 @@ public sealed class ServerConfig
     public int HandshakeTimeoutSeconds { get; set; } = 15;
     /// <summary>Largest single packet accepted from a client (bytes).</summary>
     public int MaxPacketBytes { get; set; } = 4 * 1024 * 1024;
+    /// <summary>Maximum number of cached tracked objects kept by the dedicated server.</summary>
+    public int MaxTrackedObjects { get; set; } = 10000;
+    /// <summary>Maximum total size of cached tracked-object packets (bytes).</summary>
+    public long MaxObjectCacheBytes { get; set; } = 128L * 1024 * 1024;
 
     /// <summary>
     /// EXPERIMENTAL stopgap. Unhandled client packets are forwarded unparsed to other players in the
@@ -73,9 +77,13 @@ public sealed class ServerConfig
     /// <summary>Clamp values into ranges the protocol can represent.</summary>
     public void Normalize()
     {
+        if (string.IsNullOrWhiteSpace(ServerName)) ServerName = "Default Server Name";
+        if (string.IsNullOrWhiteSpace(MinimumLogLevel)) MinimumLogLevel = "Info";
         Port = Math.Clamp(Port, 0, 65535);
         MaxClientCount = Math.Clamp(MaxClientCount, 1, 1024);
         TickRate = Math.Clamp(TickRate, 1, 255);          // sent to clients as a single byte
+        NameplateMode = Math.Clamp(NameplateMode, 0, 2);
+        RadarMode = Math.Clamp(RadarMode, 0, 2);
         HandshakeTimeoutSeconds = Math.Max(1, HandshakeTimeoutSeconds);
         MaxConnectionsPerIp = Math.Max(0, MaxConnectionsPerIp);
         MaxConnectsPerIpPerMinute = Math.Max(0, MaxConnectsPerIpPerMinute);
@@ -84,5 +92,7 @@ public sealed class ServerConfig
         MetricsPort = Math.Clamp(MetricsPort, 0, 65535);
         if (string.IsNullOrWhiteSpace(MetricsListenAddress)) MetricsListenAddress = "127.0.0.1";
         MaxPacketBytes = Math.Clamp(MaxPacketBytes, 1024, 64 * 1024 * 1024);
+        MaxTrackedObjects = Math.Clamp(MaxTrackedObjects, 1, 1_000_000);
+        MaxObjectCacheBytes = Math.Clamp(MaxObjectCacheBytes, 1024 * 1024, 1024L * 1024 * 1024);
     }
 }
