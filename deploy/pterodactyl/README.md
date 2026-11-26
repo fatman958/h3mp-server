@@ -2,15 +2,15 @@
 
 Import [`egg-h3mp-dedicated.json`](./egg-h3mp-dedicated.json) in the Pterodactyl panel under
 **Nests → Import Egg**. Create a server using the imported egg and its default Pterodactyl Debian
-image. During server creation, set **Server source ZIP URL** to a direct HTTPS download URL for a
-ZIP of this server's source tree. The ZIP must contain
+image. **Server source ZIP URL** defaults to the current public `master` branch archive:
+`https://github.com/fatman958/h3mp-server/archive/refs/heads/master.zip`. The installer downloads
+that archive directly. The ZIP must contain
 `src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj`; the installer builds a self-contained Linux
 binary with the .NET 8 SDK. The install node needs outbound access to NuGet.org for runtime packs.
-The source archive is [`h3mp-dedicated-source.zip`](./h3mp-dedicated-source.zip). Upload it to
-HTTPS hosting reachable by the panel's installer container (for example, a GitHub release), then
-paste the direct download URL into **Server source ZIP URL**. The local archive itself is not a
-download URL and may not be reachable from a remote Pterodactyl host. Do not include credentials in
-the URL.
+To pin the server to a release rather than always using the latest `master` commit, edit the source
+URL to `https://github.com/fatman958/h3mp-server/archive/refs/tags/TAG.zip`, replacing `TAG` with
+the desired Git tag. The local archive [`h3mp-dedicated-source.zip`](./h3mp-dedicated-source.zip)
+is not used by default.
 
 The install script targets `linux-x64` or `linux-arm64` based on the install container architecture.
 At runtime it uses the Pterodactyl Debian yolk, so the game container does not need the .NET runtime.

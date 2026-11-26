@@ -1,5 +1,5 @@
 {
-  "_comment": "H3MP Dedicated Server Pterodactyl egg. Provide a direct HTTPS URL to a source ZIP when creating a server.",
+  "_comment": "H3MP Dedicated Server Pterodactyl egg. Defaults to the public master branch source ZIP; select a tagged URL for a pinned version.",
   "meta": {
     "version": "PTDL_v2",
     "update_url": null
@@ -30,9 +30,9 @@
   "variables": [
     {
       "name": "Server source ZIP URL",
-      "description": "Direct HTTPS download URL for a ZIP of this server source tree. It must include src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj. Do not put credentials in the URL.",
+      "description": "Direct HTTPS source ZIP URL. Defaults to the public master branch; change refs/heads/master to refs/tags/TAG to pin a release. Must contain src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj.",
       "env_variable": "SOURCE_URL",
-      "default_value": "",
+      "default_value": "https://github.com/fatman958/h3mp-server/archive/refs/heads/master.zip",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|url",
