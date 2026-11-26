@@ -83,7 +83,8 @@ try
     }
 
     // ------------------------------------------------------------------------------------------
-    var cfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server" };
+    Check(!new ServerConfig().PassthroughRelay, "opaque packet relay is disabled by default");
+    var cfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true };
     var server = new GameServer(cfg, log);
     server.Start();
     int port = server.Port;
@@ -256,6 +257,14 @@ try
         var peerObject = await B.ExpectTcp(ServerPackets.trackedObject);
         Check(peerObject.Bytes.SequenceEqual(expected), "object registration is relayed to peers in the same scene and instance");
 
+        await B.SendTcp(new W(ClientPackets.trackedObject)
+            .I(-1).S("SpoofedObject").I(B.Id).I(A.Id).I(-1).I(18)
+            .S("Arena").I(7).B(false).I(1235).B(true).Framed());
+        await Task.Delay(100);
+        Check(await OnLoop(server, () => server.Objects.Count) == 1 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "client cannot register an object owned by another player");
+
         var cached = await OnLoop(server, () => server.Objects.Get(trackedId));
         bool replayClearsLocalIndex = false;
         if (cached is not null)
@@ -294,10 +303,11 @@ try
         bool warned; lock (logLines) warned = logLines.Any(l => l.Contains("Malformed") && l.Contains("playerScene"));
         Check(warned, "malformed packet was logged");
 
-        await A.SendTcp(new W(ClientPackets.destroyObject).I(5).Framed());
+        await B.SendTcp(new W(ClientPackets.destroyObject).I(99).B(true).Framed());
         await A.SendTcp(new W(ClientPackets.ping).L(8).Framed());
-        Check((await B.ExpectTcp(ServerPackets.destroyObject)).I() == 5,
-              "object registry packets are relayed to the room");
+        Check((await B.Drain(B.Tcp, 150)).Count == 0 &&
+              await OnLoop(server, () => server.Objects.Get(99)?.Controller) == A.Id,
+              "client cannot destroy another player's object");
         await A.ExpectTcp(ServerPackets.ping);
         var unhandled = await OnLoop(server, () => server.UnhandledCounts.ToDictionary(k => k.Key, v => v.Value));
         Check(!unhandled.ContainsKey((int)ClientPackets.destroyObject),
@@ -346,6 +356,11 @@ try
         await B.SendTcp(new W(ClientPackets.DoneSendingUpdaToDateObjects).I(E.Id).Framed());
         Check((await E.ExpectTcp(ServerPackets.trackedObject)).I() >= 0,
               "cached objects are sent when peer sync completes after scene loading");
+        await A.SendTcp(new W(ClientPackets.destroyObject).I(99).B(true).Framed());
+        Check((await B.ExpectTcp(ServerPackets.destroyObject)).I() == 99 &&
+              (await E.ExpectTcp(ServerPackets.destroyObject)).I() == 99 &&
+              await OnLoop(server, () => server.Objects.Get(99)) == null,
+              "object owner can destroy its registered object");
         await E.SendTcp(new W(ClientPackets.clientDisconnect).L(0).Framed());     // predates this connection
         await E.SendTcp(new W(ClientPackets.ping).L(5).Framed());
         Check((await E.ExpectTcp(ServerPackets.ping)).L() == 5, "stale clientDisconnect (older than the connection) is ignored");
@@ -353,6 +368,40 @@ try
         Check((await A.ExpectTcp(ServerPackets.clientDisconnect, 3000)).I() == E.Id, "real clientDisconnect removes the player and notifies others");
         Check(await E.WaitClosed(1500), "server closes that connection");
         E.Dispose();
+    }
+
+    Section("Object sync cleanup on disconnect and slot reuse");
+    {
+        var syncCfg = new ServerConfig { Port = 0, MaxClientCount = 2, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
+        var sync = new GameServer(syncCfg, new Logger { Min = LogLevel.Error });
+        sync.Start();
+        var (syncA, _) = await Join(sync.Port, "sync-a", "Sync");
+        var (syncB, _) = await Join(sync.Port, "sync-b", "Sync");
+        await syncA.ExpectTcp(ServerPackets.spawnPlayer);
+        var firstRequest = await syncA.ExpectTcp(ServerPackets.updateRequest);
+        Check(!firstRequest.B() && firstRequest.I() == syncB.Id &&
+              await OnLoop(sync, () => sync.PendingObjectSyncCount) == 1,
+              "joining client creates one peer-sync waiter");
+
+        syncB.Dispose();
+        await syncA.ExpectTcp(ServerPackets.clientDisconnect);
+        Check(await OnLoop(sync, () => sync.PendingObjectSyncCount) == 0,
+              "disconnect removes the departed destination from peer-sync state");
+
+        var (syncB2, _) = await Join(sync.Port, "sync-b2", "Sync");
+        await syncA.ExpectTcp(ServerPackets.spawnPlayer);
+        var reusedRequest = await syncA.ExpectTcp(ServerPackets.updateRequest);
+        Check(syncB2.Id == syncB.Id && !reusedRequest.B() && reusedRequest.I() == syncB2.Id &&
+              await OnLoop(sync, () => sync.PendingObjectSyncCount) == 1,
+              "reused slot receives a fresh object-sync request");
+        await syncA.SendTcp(new W(ClientPackets.DoneSendingUpdaToDateObjects).I(syncB2.Id).Framed());
+        await syncB2.SendTcp(new W(ClientPackets.DoneLoadingScene).Framed());
+        await Task.Delay(50);
+        Check(await OnLoop(sync, () => sync.PendingObjectSyncCount) == 0,
+              "fresh sync completion clears only the new slot's waiter");
+        syncB2.Dispose();
+        syncA.Dispose();
+        await sync.StopAsync();
     }
 
     Section("Disconnect and slot reuse");

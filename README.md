@@ -7,9 +7,9 @@ protocol directly, so it can run headless on Linux or Windows.
 Targets **H3MP 1.14.1**, including the attached VIP 1.14.1 package: all 209 server and 200 client
 packet enum names/IDs were compared and match. Licensed **GPLv3** (derived from upstream H3MP, see `LICENSE`).
 
-> **Status:** players can connect and move, and the server includes experimental opaque relays for
-> objects, weapons, sosigs, effects, and Take & Hold. Set `"PassthroughRelay": false` to disable
-> unverified passthrough (see [docs/PASSTHROUGH.md](docs/PASSTHROUGH.md)).
+> **Status:** players can connect and move. Experimental opaque relays for objects, weapons, sosigs,
+> effects, and Take & Hold are opt-in: set `"PassthroughRelay": true` to enable them. The default is
+> disabled because those packet bodies are not validated (see [docs/PASSTHROUGH.md](docs/PASSTHROUGH.md)).
 > It has been tested against a hand-written client that follows the protocol, **not yet against the
 > real game**. The VIP package README itself warns its release is untested. Use direct-IP Join; this
 > dedicated server does not implement H3MP's public index-server/browser protocol.

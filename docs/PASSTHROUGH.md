@@ -1,6 +1,8 @@
 # Passthrough relay (experimental stopgap)
 
-`PassthroughRelay` defaults to `true`. Set it to `false` in `Config.json` to disable the relay.
+`PassthroughRelay` defaults to `false`. Set it to `true` in `Config.json` to enable this experimental
+relay. Enabling it allows clients to forward opaque, unvalidated gameplay messages to other players;
+only enable it for clients you trust.
 
 For any unhandled client packet whose name has a matching `ServerPackets` entry, the server forwards
 the raw body over TCP to the other players in the sender's scene and instance. Session packets and custom packets remain excluded. Object-registry and TNH

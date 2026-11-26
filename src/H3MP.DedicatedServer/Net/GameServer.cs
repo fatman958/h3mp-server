@@ -67,6 +67,7 @@ public sealed class GameServer
 
     public long NowMs => _clock.ElapsedMilliseconds;
     public int PlayerCount => Registered().Count();
+    public int PendingObjectSyncCount => _clientsWaitingUpDate.Values.Sum(destinations => destinations.Count);
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -191,6 +192,9 @@ public sealed class GameServer
         sb.AppendLine("# HELP h3mp_object_registry_entries Objects currently tracked.");
         sb.AppendLine("# TYPE h3mp_object_registry_entries gauge");
         sb.AppendLine($"h3mp_object_registry_entries {Objects.Count}");
+        sb.AppendLine("# HELP h3mp_object_sync_waiters Peer object-sync responses still pending.");
+        sb.AppendLine("# TYPE h3mp_object_sync_waiters gauge");
+        sb.AppendLine($"h3mp_object_sync_waiters {PendingObjectSyncCount}");
         sb.AppendLine("# HELP h3mp_connections_open Open TCP connections.");
         sb.AppendLine("# TYPE h3mp_connections_open gauge");
         sb.AppendLine($"h3mp_connections_open {Connections().Count()}");
@@ -451,7 +455,7 @@ public sealed class GameServer
     /// <summary>Experimental raw relay for packets that have no real handler.</summary>
     private bool TryPassthrough(ClientConnection conn, int id, Packet p)
     {
-        if (conn.Player == null || !_passMap.TryGetValue(id, out int serverId))
+        if (!Config.PassthroughRelay || conn.Player == null || !_passMap.TryGetValue(id, out int serverId))
             return false;
 
         var room = Rooms.In(conn.Player.Scene, conn.Player.Instance);
@@ -470,6 +474,7 @@ public sealed class GameServer
     internal void RequestObjectSync(ClientConnection destination)
     {
         if (destination.Player == null) return;
+        ClearObjectSync(destination.Id);
         var sources = Rooms.In(destination.Player.Scene, destination.Player.Instance)
             .Where(id => id != destination.Id)
             .ToArray();
@@ -542,13 +547,16 @@ public sealed class GameServer
 
     private void DoneSendingUpToDateObjects(int source, int forClient)
     {
-        Log.Info($"Object sync complete source={source} destination={forClient}.");
-        if (_clientsWaitingUpDate.TryGetValue(source, out var destinations))
+        if (!_clientsWaitingUpDate.TryGetValue(source, out var destinations) ||
+            !destinations.Remove(forClient))
         {
-            destinations.Remove(forClient);
-            if (destinations.Count == 0)
-                _clientsWaitingUpDate.Remove(source);
+            Log.Debug($"Ignoring unsolicited object sync completion source={source} destination={forClient}.");
+            return;
         }
+
+        Log.Info($"Object sync complete source={source} destination={forClient}.");
+        if (destinations.Count == 0)
+            _clientsWaitingUpDate.Remove(source);
 
         if (_loadingClientsWaitingFrom.TryGetValue(forClient, out var sources))
         {
@@ -560,6 +568,37 @@ public sealed class GameServer
                     SendRelevantObjects(destination, null);
             }
         }
+    }
+
+    private void ClearObjectSync(int clientId)
+    {
+        if (_loadingClientsWaitingFrom.Remove(clientId, out var sources))
+        {
+            foreach (int source in sources)
+                RemoveObjectSyncWaiter(source, clientId);
+        }
+
+        if (_clientsWaitingUpDate.Remove(clientId, out var destinations))
+        {
+            foreach (int destinationId in destinations)
+            {
+                if (!_loadingClientsWaitingFrom.TryGetValue(destinationId, out var pending) ||
+                    !pending.Remove(clientId) || pending.Count != 0)
+                    continue;
+
+                _loadingClientsWaitingFrom.Remove(destinationId);
+                if (GetConnection(destinationId) is { } destination)
+                    SendRelevantObjects(destination, null);
+            }
+        }
+    }
+
+    private void RemoveObjectSyncWaiter(int source, int destination)
+    {
+        if (!_clientsWaitingUpDate.TryGetValue(source, out var destinations)) return;
+        destinations.Remove(destination);
+        if (destinations.Count == 0)
+            _clientsWaitingUpDate.Remove(source);
     }
 
     private void DoneLoadingScene(int destination)
@@ -595,64 +634,76 @@ public sealed class GameServer
 
         if (packet == ClientPackets.destroyObject)
         {
-            if (body.Length >= 4)
-            {
-                int trackedId = BinaryPrimitives.ReadInt32LittleEndian(body);
-                Objects.Remove(trackedId);
-                Log.Debug($"Object registry destroy id={trackedId} controller={conn.Id}.");
-            }
+            if (body.Length < 5) throw new ProtocolException("truncated destroyObject.");
+            int trackedId = BinaryPrimitives.ReadInt32LittleEndian(body);
+            if (!OwnsObject(conn, trackedId, packet)) return;
+            Objects.Remove(trackedId);
+            Log.Debug($"Object registry destroy id={trackedId} controller={conn.Id}.");
         }
         else if (packet == ClientPackets.updateObjectRequest)
         {
-            if (body.Length >= 5) // bool + full TrackedObjectData
-            {
-                Packet full = Packet.Parse(body);
-                bool instantiate = full.ReadBool();
-                int trackedId = full.ReadInt();
-                string typeId = full.ReadString();
-                int initTracker = full.ReadInt();
-                int controller = full.ReadInt();
-                int parent = full.ReadInt();
-                int localTrackedId = full.ReadInt();
-                string scene = full.ReadString();
-                int instance = full.ReadInt();
+            if (body.Length < 5) throw new ProtocolException("truncated updateObjectRequest.");
+            Packet full = Packet.Parse(body);
+            _ = full.ReadBool();
+            int trackedId = full.ReadInt();
+            string typeId = full.ReadString();
+            _ = full.ReadInt();
+            int controller = full.ReadInt();
+            _ = full.ReadInt();
+            _ = full.ReadInt();
+            string scene = full.ReadString();
+            int instance = full.ReadInt();
+            if (controller != conn.Id || !OwnsObject(conn, trackedId, packet)) return;
 
-                byte[] fullObject = body.AsSpan(1).ToArray();
-                Objects.Update(trackedId, conn.Id, scene, instance,
-                               (int)ServerPackets.trackedObject, fullObject);
-                Log.Debug($"Object registry update id={trackedId} controller={controller} scene={Logger.Clean(scene)}/{instance} source={conn.Id} type={Logger.Clean(typeId)}.");
-                foreach (int waitingClient in GetWaitingClients(conn.Id).ToArray())
+            var entry = Objects.Get(trackedId)!;
+            if (entry.Scene != scene || entry.Instance != instance)
+            {
+                Log.Debug($"Ignoring object sync snapshot outside registered room id={trackedId} source={conn.Id}.");
+                return;
+            }
+
+            byte[] fullObject = body.AsSpan(1).ToArray();
+            Objects.Update(trackedId, conn.Id, scene, instance,
+                           (int)ServerPackets.trackedObject, fullObject);
+            Log.Debug($"Object registry update id={trackedId} controller={controller} scene={Logger.Clean(scene)}/{instance} source={conn.Id} type={Logger.Clean(typeId)}.");
+            foreach (int waitingClient in GetWaitingClients(conn.Id).ToArray())
+            {
+                if (GetConnection(waitingClient) is { } destination)
                 {
-                    if (GetConnection(waitingClient) is { } destination)
-                    {
-                        byte[] framed = Packet.Create(ServerPackets.trackedObject)
-                            .WriteRaw(fullObject).ToFramed();
-                        destination.SendTcp(framed);
-                    }
+                    byte[] framed = Packet.Create(ServerPackets.trackedObject)
+                        .WriteRaw(fullObject).ToFramed();
+                    destination.SendTcp(framed);
                 }
-                _ = instantiate;
-                _ = typeId;
-                _ = initTracker;
-                _ = parent;
-                _ = localTrackedId;
             }
         }
-        else if (packet != ClientPackets.trackedObjects &&
-                 packet != ClientPackets.DoneLoadingScene &&
+        else if (packet != ClientPackets.DoneLoadingScene &&
                  packet != ClientPackets.DoneSendingUpdaToDateObjects &&
-                 body.Length >= 4)
+                 packet != ClientPackets.IDConfirm)
         {
-            int trackedId;
-            if (packet == ClientPackets.trackedObjects)
-                trackedId = body.Length >= 5 ? BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(1)) : -1;
-            else if (packet == ClientPackets.objectUpdate)
-                trackedId = body.Length >= 5 ? BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(1)) : -1;
-            else
-                trackedId = BinaryPrimitives.ReadInt32LittleEndian(body);
-            Enum.TryParse<ServerPackets>(packet.ToString(), out var serverPacket);
-            if (trackedId >= 0)
-                Objects.Update(trackedId, conn.Id, conn.Player.Scene, conn.Player.Instance,
-                               (int)serverPacket, body);
+            int idOffset = packet is ClientPackets.trackedObjects or ClientPackets.objectUpdate ? 1 : 0;
+            if (body.Length < idOffset + sizeof(int))
+                throw new ProtocolException($"truncated {packet}.");
+
+            int trackedId = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(idOffset));
+            if (!OwnsObject(conn, trackedId, packet)) return;
+
+            if (packet == ClientPackets.giveObjectControl)
+            {
+                if (body.Length < 8) throw new ProtocolException("truncated giveObjectControl.");
+                int newController = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(4));
+                var entry = Objects.Get(trackedId)!;
+                if (newController != -1)
+                {
+                    var target = GetConnection(newController);
+                    if (target?.Player is not { } targetPlayer ||
+                        targetPlayer.Scene != entry.Scene || targetPlayer.Instance != entry.Instance)
+                    {
+                        Log.Debug($"Ignoring invalid object controller transfer id={trackedId} target={newController}.");
+                        return;
+                    }
+                }
+                Objects.Update(trackedId, newController, entry.Scene, entry.Instance, entry.PacketId, entry.LastPacket);
+            }
         }
 
         if (packet == ClientPackets.updateObjectRequest)
@@ -692,6 +743,12 @@ public sealed class GameServer
         packet.ReadUInt(); // localWaitingIndex
         packet.ReadBool(); // active
 
+        if (controller != conn.Id || scene != conn.Player!.Scene || instance != conn.Player.Instance)
+        {
+            Log.Debug($"Ignoring tracked object registration with invalid owner/room source={conn.Id} controller={controller} scene={Logger.Clean(scene)}/{instance}.");
+            return;
+        }
+
         int trackedId = Objects.AllocateTrackedId();
         byte[] responseBody = (byte[])body.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(responseBody, trackedId);
@@ -705,6 +762,14 @@ public sealed class GameServer
         ServerSend.TrackedObject(this, conn.Id, scene, instance, responseBody);
         Log.Debug($"Registered tracked object id={trackedId} controller={controller} source={conn.Id} " +
                   $"scene={Logger.Clean(scene)}/{instance} type={Logger.Clean(typeId)} initTracker={initTracker} parent={parent}.");
+    }
+
+    private bool OwnsObject(ClientConnection conn, int trackedId, ClientPackets packet)
+    {
+        var entry = Objects.Get(trackedId);
+        if (entry?.Controller == conn.Id) return true;
+        Log.Debug($"Ignoring {packet} from client {conn.Id} for object {trackedId} not controlled by that client.");
+        return false;
     }
 
     private void NoteUnhandled(ClientConnection conn, int id)
@@ -901,6 +966,7 @@ public sealed class GameServer
         if (conn.Closed) return;
         conn.Close();
         if (_slots[conn.Id] == conn) _slots[conn.Id] = null;
+        ClearObjectSync(conn.Id);
 
         var p = conn.Player;
         conn.Player = null;

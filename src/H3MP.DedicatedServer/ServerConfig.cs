@@ -51,7 +51,7 @@ public sealed class ServerConfig
     /// EXPERIMENTAL stopgap. Unhandled client packets are forwarded unparsed to other players in the
     /// sender's scene+instance when their name matches a ServerPackets entry.
     /// </summary>
-    public bool PassthroughRelay { get; set; } = true;
+    public bool PassthroughRelay { get; set; }
 
     /// <summary>Optional loopback HTTP port for Prometheus-style server metrics. 0 disables it.</summary>
     public int MetricsPort { get; set; } = 0;

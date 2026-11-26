@@ -11,6 +11,7 @@
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
 | `MaxConnectsPerIpPerMinute` | 30 | new connections per source IP per minute, 0 = off |
 | `MaxPacketsPerSecond` | 10000 | per client, counts batch items and unimplemented packets, 0 = off |
+| `PassthroughRelay` | `false` | enable experimental raw relays for unimplemented gameplay packets; see [PASSTHROUGH.md](PASSTHROUGH.md) |
 | `MetricsPort` | 0 | optional HTTP port for `/metrics` and `/healthz`; 0 = disabled |
 
 CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, plus the existing options.
@@ -26,7 +27,7 @@ gameplay state; only enable payload logging for troubleshooting and share logs i
 The logs include connection attempts/rejections, assigned player slots, room transitions, TCP and UDP
 packet direction/ID/name/size, sync requests and completions, malformed UDP counters, and disconnect
 reasons. Empty UDP batch keepalives are omitted to avoid flooding Debug logs. `MetricsPort` also exposes
-rejected UDP datagram counters. Send the log covering the failed attempt along with the exact server
+rejected UDP datagram counters and pending object-sync waiters. Send the log covering the failed attempt along with the exact server
 startup arguments/config (remove public IPs if desired).
 
 For a client stuck while loading indexes, look for incoming `trackedObject` packets followed by

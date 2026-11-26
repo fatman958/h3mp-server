@@ -105,8 +105,9 @@ internal sealed class AdminConsole
     {
         int players = _server.PlayerCount;
         int objects = _server.Objects.Count;
+        int syncWaiters = _server.PendingObjectSyncCount;
         int unhandledKinds = _server.UnhandledCounts.Count;
         long unhandledPackets = _server.UnhandledCounts.Values.Sum();
-        return $"players={players}\nobjects={objects}\nunhandled_packet_kinds={unhandledKinds}\nunhandled_packets={unhandledPackets}";
+        return $"players={players}\nobjects={objects}\nobject_sync_waiters={syncWaiters}\nunhandled_packet_kinds={unhandledKinds}\nunhandled_packets={unhandledPackets}";
     }
 }
