@@ -31,8 +31,8 @@ analysis, then hand-review the ones with extra logic (damage goes to the *contro
 Needs a design decision: with no host player, who may create/start TNH instances?
 
 ## Phase 5: operations
-Index-server listing (`ISClient`, `h3mp.tommysoucy.vip`), mod-list enforcement, admin console/kick/ban,
-metrics, Dockerfile/systemd unit.
+Index-server listing and browser password checks are implemented. Mod-list enforcement, admin
+console/kick/ban, metrics, Dockerfile/systemd unit are also present.
 
 ## Always
 Keep `gen-protocol.py` + `analyze-handlers.py` in the loop on every mod release, and extend
@@ -44,4 +44,5 @@ Experimental implementation is present for phases 2-5 as described below:
 * Object and TNH packets use opaque passthrough plus a tracked-ID registry.
 * Weapon, sosig, effect, and spectator packets use matching-name room relays.
 * Optional Prometheus-style `/metrics` and `/healthz` endpoints are available.
-* Index-server listing, mod-list enforcement, authentication, encryption, and UPnP still require protocol-specific upstream or external integration details.
+* Mod-list enforcement, game-protocol authentication/encryption, and UPnP remain unimplemented.
+* Index-server passwords only gate browser joins; direct-IP joins bypass the index server.

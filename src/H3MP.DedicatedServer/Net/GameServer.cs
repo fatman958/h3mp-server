@@ -50,6 +50,9 @@ public sealed class GameServer
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<Task> _tasks = new();
     private readonly SemaphoreSlim _metricsSlots = new(32);
+    private IndexServerClient? _indexServerClient;
+    private bool _indexServerListed;
+    private int _indexServerGeneration;
     private TcpListener? _tcp;
     private UdpClient? _udp;
     private HttpListener? _metrics;
@@ -166,11 +169,23 @@ public sealed class GameServer
         _tasks.Add(Task.Run(UdpReceiveLoopAsync));
         _tasks.Add(Task.Run(TickLoopAsync));
         if (Config.MetricsPort > 0) _tasks.Add(Task.Run(MetricsLoopAsync));
+        if (Config.IndexServerEnabled)
+        {
+            _indexServerClient = new IndexServerClient(this, Log, Config);
+            _tasks.Add(_indexServerClient.RunAsync(_cts.Token));
+        }
     }
 
     public async Task StopAsync()
     {
         Log.Info("Shutting down...");
+        await PostAsync(() =>
+        {
+            if (_indexServerListed)
+                _indexServerClient?.Unlist(_indexServerGeneration);
+            _indexServerListed = false;
+            _indexServerGeneration = 0;
+        });
         await PostAsync(() => ServerSend.ServerClosed(this));
         await Task.Delay(250);                       // give the serverClosed packets a moment to flush
         await PostAsync(() => { foreach (var c in _slots) c?.Close(); });
@@ -1109,6 +1124,7 @@ public sealed class GameServer
             }
         }
         foreach (var o in others) ServerSend.SpawnPlayer(o, player, join: true);
+        PublishIndexPlayerCount();
         // 3. ask existing controllers for up-to-date objects, let the client sync, then signal completion
         RequestObjectSync(c);
         ServerSend.ConnectSync(c, inControl);
@@ -1161,5 +1177,49 @@ public sealed class GameServer
         Objects.RemoveController(p.Id);
         Log.Info($"Player {p.Id} \"{Logger.Clean(p.Username)}\" left ({reason}). {PlayerCount} online.");
         ServerSend.ClientDisconnect(this, p.Id);
+        PublishIndexPlayerCount();
+    }
+
+    internal void OnIndexServerListed(IndexServerClient client, int generation, int entryId)
+    {
+        if (_indexServerClient != client || !client.IsGenerationActive(generation)) return;
+        _indexServerGeneration = generation;
+        _indexServerListed = true;
+        Log.Info($"Listed on the H3MP index server as entry {entryId}.");
+        client.SendPlayerCount(generation, PlayerCount);
+    }
+
+    internal void OnIndexServerUnlisted(IndexServerClient client, int generation)
+    {
+        if (_indexServerClient != client || generation != _indexServerGeneration) return;
+        _indexServerListed = false;
+        Log.Warn("The H3MP index server removed this server listing.");
+    }
+
+    internal void OnIndexServerDisconnected(IndexServerClient client, int generation)
+    {
+        if (_indexServerClient != client || generation != _indexServerGeneration) return;
+        _indexServerListed = false;
+        _indexServerGeneration = 0;
+        if (_cts.IsCancellationRequested)
+            Log.Info("H3MP index-server registration stopped.");
+        else
+            Log.Warn("Disconnected from the H3MP index server; registration will be retried.");
+    }
+
+    internal void OnIndexServerConfirmConnection(IndexServerClient client, int generation, int forClient)
+    {
+        if (_indexServerClient != client || !_indexServerListed ||
+            generation != _indexServerGeneration || !client.IsGenerationActive(generation))
+            return;
+
+        bool valid = Connections().Count() < Config.MaxClientCount;
+        client.SendConfirmConnection(generation, valid, forClient);
+    }
+
+    private void PublishIndexPlayerCount()
+    {
+        if (_indexServerListed)
+            _indexServerClient?.SendPlayerCount(_indexServerGeneration, PlayerCount);
     }
 }

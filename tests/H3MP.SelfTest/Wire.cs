@@ -14,6 +14,7 @@ sealed class W
 {
     private readonly MemoryStream _ms = new();
     private readonly BinaryWriter _bw;
+    public W(int id) { _bw = new BinaryWriter(_ms); _bw.Write(id); }
     public W(ClientPackets id) { _bw = new BinaryWriter(_ms); _bw.Write((int)id); }
     public W I(int v) { _bw.Write(v); return this; }
     public W L(long v) { _bw.Write(v); return this; }
@@ -38,6 +39,7 @@ sealed class R
     public long L() => _br.ReadInt64();
     public float F() => _br.ReadSingle();
     public short Sh() => _br.ReadInt16();
+    public ushort USh() => _br.ReadUInt16();
     public byte By() => _br.ReadByte();
     public bool B() => _br.ReadByte() != 0;
     public string S() { int n = _br.ReadInt32(); return Encoding.ASCII.GetString(_br.ReadBytes(n)); }

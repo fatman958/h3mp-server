@@ -7,7 +7,7 @@
   "exported_at": "2026-11-26T20:38:00+00:00",
   "name": "H3MP Dedicated Server",
   "author": "maintainer@h3mp-server.invalid",
-  "description": "Standalone .NET 8 dedicated server for the H3MP mod. Import this egg, provide a source ZIP URL, and allocate the game port for both TCP and UDP.",
+  "description": "Standalone .NET 8 dedicated server for the H3MP mod. Optional public index-server listing and browser password. Allocate the game port for both TCP and UDP.",
   "features": null,
   "docker_images": {
     "Pterodactyl Debian (self-contained .NET 8)": "ghcr.io/pterodactyl/yolks:debian"
@@ -76,6 +76,46 @@
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|in:Trace,Debug,Info,Warn,Error",
+      "field_type": "text"
+    },
+    {
+      "name": "List on H3MP server browser",
+      "description": "Register with the H3MP public index server. Password protection applies to browser joins; direct-IP joins bypass the index server.",
+      "env_variable": "INDEX_SERVER_ENABLED",
+      "default_value": "false",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "H3MP index-server address",
+      "description": "Index-server hostname or IP address.",
+      "env_variable": "INDEX_SERVER_ADDRESS",
+      "default_value": "h3mp.tommysoucy.vip",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:253",
+      "field_type": "text"
+    },
+    {
+      "name": "H3MP index-server port",
+      "description": "Index-server TCP port.",
+      "env_variable": "INDEX_SERVER_PORT",
+      "default_value": "7862",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|min:1|max:65535",
+      "field_type": "text"
+    },
+    {
+      "name": "Server browser password",
+      "description": "Optional password required by the H3MP index server for browser joins. Direct-IP joins are not password-protected.",
+      "env_variable": "SERVER_PASSWORD",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:128",
       "field_type": "text"
     }
   ]

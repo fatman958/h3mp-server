@@ -11,8 +11,9 @@ packet enum names/IDs were compared and match. Licensed **GPLv3** (derived from 
 > effects, and Take & Hold are opt-in: set `"PassthroughRelay": true` to enable them. The default is
 > disabled because those packet bodies are not validated (see [docs/PASSTHROUGH.md](docs/PASSTHROUGH.md)).
 > It has been tested against a hand-written client that follows the protocol, **not yet against the
-> real game**. The VIP package README itself warns its release is untested. Use direct-IP Join; this
-> dedicated server does not implement H3MP's public index-server/browser protocol.
+> real game**. The VIP package README itself warns its release is untested. Public browser listing is
+> optional; set `IndexServerEnabled` in `Config.json`. The index-server password applies only to
+> browser joins; direct-IP joins bypass it.
 
 ## Run
 
@@ -70,7 +71,8 @@ rendering, physics, or valid game-object serialization. To see the avatars in-ga
 | Weapon/sosig/effect relays | **experimental passthrough** (unparsed, room-wide, unverified) |
 | Object registry, join sync, controller hand-off | **experimental opaque registry** (raw relay plus tracked-ID index) |
 | Take & Hold and spectator hosts | **experimental passthrough** (room-wide, unverified) |
-| Public index-server listing, mod-list enforcement, authentication | requires upstream index/mod protocol details |
+| Public index-server listing and browser password checks | optional `IndexServerEnabled`; direct-IP joins bypass password |
+| Mod-list enforcement and game-protocol authentication | not implemented |
 | Prometheus-style metrics and health endpoint | optional `MetricsPort` |
 
 ## Layout

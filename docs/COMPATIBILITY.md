@@ -8,9 +8,9 @@ The attached package identifies itself as version `1.14.1` (author `VIP`). Its m
 uses the keys supported by this server; H3MP-only settings such as `IP`, `Username`, `ISList`,
 `Public`, `UPnP`, and `ModlistEnforcement` are intentionally ignored by the dedicated server.
 
-Use the mod's direct-IP Join flow. The dedicated server implements the game-server TCP/UDP protocol,
-not the separate H3MP public index-server protocol, so it will not be listed in the in-game public
-server browser.
+The server can register with the H3MP public index server when `IndexServerEnabled` is true. It
+supports public listing and the index-server password check used by browser joins, but does not
+implement mod-list enforcement. Direct-IP joins bypass the index server and are not password-protected.
 
 The dedicated server has not been validated with the actual game client. Initial tracked-object ID
 allocation and registration now follow the mod's wire format, but object hand-off and opaque packet

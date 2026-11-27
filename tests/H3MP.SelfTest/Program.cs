@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Sockets;
 using H3MP.DedicatedServer;
 using H3MP.DedicatedServer.Net;
 using H3MP.DedicatedServer.Protocol;
@@ -54,6 +55,17 @@ static W State(float health) => new W(ClientPackets.playerState)
 
 static float ReadHealth(R r) { r.I(); for (int i = 0; i < 35; i++) r.F(); return r.F(); }
 
+static async Task<(int id, R body)> ReadRawTcpPacket(NetworkStream stream)
+{
+    byte[] header = new byte[4];
+    await stream.ReadExactlyAsync(header).AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+    int length = BitConverter.ToInt32(header);
+    if (length < 4 || length > 1024 * 1024) throw new TestFailure($"invalid test index-server frame length {length}");
+    byte[] payload = new byte[length];
+    await stream.ReadExactlyAsync(payload).AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+    return (BitConverter.ToInt32(payload), new R(payload[4..]));
+}
+
 try
 {
     // ------------------------------------------------------------------------------------------
@@ -104,6 +116,86 @@ try
 
     // ------------------------------------------------------------------------------------------
     Check(!new ServerConfig().PassthroughRelay, "opaque packet relay is disabled by default");
+    Check(!new ServerConfig().IndexServerEnabled, "public index-server listing is disabled by default");
+
+    Section("H3MP index-server listing and password");
+    {
+        var indexListener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        indexListener.Start();
+        int indexPort = ((System.Net.IPEndPoint)indexListener.LocalEndpoint).Port;
+        var indexCfg = new ServerConfig
+        {
+            Port = 0,
+            MaxClientCount = 1,
+            MaxConnectionsPerIp = 0,
+            MaxConnectsPerIpPerMinute = 0,
+            BanFile = null,
+            ServerName = "Index Test",
+            IndexServerEnabled = true,
+            IndexServerAddress = "127.0.0.1",
+            IndexServerPort = indexPort,
+            IndexServerPassword = "vr-server-key"
+        };
+        var indexGame = new GameServer(indexCfg, new Logger { Min = LogLevel.Error });
+        indexGame.Start();
+        using var indexTcp = await indexListener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        indexListener.Stop();
+        NetworkStream indexStream = indexTcp.GetStream();
+        await indexStream.WriteAsync(new W(0).S("Index test server").I(1).S("1.9.9").Framed());
+
+        var welcome = await ReadRawTcpPacket(indexStream);
+        var list = await ReadRawTcpPacket(indexStream);
+        string version = welcome.body.S();
+        string serverName = list.body.S();
+        int playerLimit = list.body.I();
+        bool hasPassword = list.body.B();
+        string passwordHash = list.body.S();
+        int advertisedPort = list.body.USh();
+        byte modlistEnforcement = list.body.By();
+        Check(welcome.id == 0 && version == "1.14.1" &&
+              list.id == 3 && serverName == "Index Test" && playerLimit == 1 &&
+              hasPassword && passwordHash == Convert.ToHexString(
+                  System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("vr-server-key"))) &&
+              advertisedPort == indexGame.Port && modlistEnforcement == 2 && list.body.Remaining == 0,
+              "server registers with the H3MP index protocol using a hashed password and actual game port");
+
+        await indexStream.WriteAsync(new W(3).I(321).Framed());
+        var firstCount = await ReadRawTcpPacket(indexStream);
+        Check(firstCount.id == 7 && firstCount.body.I() == 0,
+              "listed server publishes its current player count");
+
+        await indexStream.WriteAsync(new W(1).L(123456).Framed());
+        var ping = await ReadRawTcpPacket(indexStream);
+        Check(ping.id == 1 && ping.body.L() == 123456,
+              "index-server ping requests are echoed");
+
+        await indexStream.WriteAsync(new W(5).I(9001).Framed());
+        var firstApproval = await ReadRawTcpPacket(indexStream);
+        Check(firstApproval.id == 8 && firstApproval.body.B() &&
+              firstApproval.body.I() == 9001 && firstApproval.body.Remaining == 0,
+              "index-server join requests are approved when a slot is free");
+
+        var (indexPlayer, _) = await Join(indexGame.Port, "index-player", "IndexRoom");
+        var occupiedCount = await ReadRawTcpPacket(indexStream);
+        Check(occupiedCount.id == 7 && occupiedCount.body.I() == 1,
+              "player joins update the public server count");
+        await indexStream.WriteAsync(new W(5).I(9002).Framed());
+        var fullApproval = await ReadRawTcpPacket(indexStream);
+        Check(fullApproval.id == 8 && !fullApproval.body.B() &&
+              fullApproval.body.I() == 9002 && fullApproval.body.Remaining == 0,
+              "index-server join requests are refused when the server is full");
+
+        indexPlayer.Dispose();
+        var vacantCount = await ReadRawTcpPacket(indexStream);
+        Check(vacantCount.id == 7 && vacantCount.body.I() == 0,
+              "disconnects update the public server count");
+        var indexStop = indexGame.StopAsync();
+        var unlist = await ReadRawTcpPacket(indexStream);
+        Check(unlist.id == 4 && unlist.body.Remaining == 0,
+              "graceful shutdown removes the server from the public listing");
+        await indexStop;
+    }
+
     var cfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024 };
     var server = new GameServer(cfg, log);
     server.Start();

@@ -13,10 +13,18 @@
 | `MaxPacketsPerSecond` | 10000 | per client, counts batch items and unimplemented packets, 0 = off |
 | `MaxTrackedObjects` | 10000 | maximum number of tracked objects cached by the server |
 | `MaxObjectCacheBytes` | 134217728 | maximum total bytes retained by the tracked-object cache |
+| `IndexServerEnabled` | `false` | register this server in the H3MP public browser |
+| `IndexServerAddress` | `h3mp.tommysoucy.vip` | H3MP index-server hostname or IP |
+| `IndexServerPort` | 7862 | H3MP index-server TCP port |
+| `IndexServerPassword` | empty | optional password for browser joins |
 | `PassthroughRelay` | `false` | enable experimental raw relays for unimplemented gameplay packets; see [PASSTHROUGH.md](PASSTHROUGH.md) |
 | `MetricsPort` | 0 | optional HTTP port for `/metrics` and `/healthz`; 0 = disabled |
 
 CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, plus the existing options.
+The Pterodactyl egg exposes `INDEX_SERVER_ENABLED`, `INDEX_SERVER_ADDRESS`, `INDEX_SERVER_PORT`, and
+`SERVER_PASSWORD`. For manual installs, use the equivalent `Config.json` keys. The optional password
+is SHA-256 hashed for H3MP's index protocol; choose a unique password because that protocol does not
+encrypt the hash in transit.
 Players behind one NAT share an IP: raise `MaxConnectionsPerIp` if a household needs more than 4 slots.
 The internal dispatch queue is bounded (256 work items / 64 MiB of queued network payload): TCP
 readers backpressure when full, while excess UDP datagrams are dropped and counted in metrics.
@@ -41,9 +49,11 @@ For a client stuck while loading indexes, look for incoming `trackedObject` pack
 outgoing `trackedObject` packets and `Registered tracked object` debug lines. When joining a populated
 room, `Object sync complete` should appear for each existing player before cached objects are replayed.
 
-For the VIP H3MP 1.14.1 package, direct-IP connection uses this server's game protocol. The dedicated
-server does not implement the H3MP public index-server protocol, so it cannot appear in the mod's public
-server browser; use the mod's direct Join option with the server IP and port.
+For the VIP H3MP 1.14.1 package, enable `IndexServerEnabled` to list this server in the public browser.
+`IndexServerPassword` gates joins requested through that browser. Direct-IP joins bypass the index
+server and are not password-protected by the game-server protocol. The server needs outbound TCP
+access to the configured index-server address; clients still need inbound TCP and UDP access to the
+game port.
 
 ## Admin console (stdin)
 `status`, `kick <id>`, `ban <id|ip>`, `unban <ip>`, `bans`, `stop`, `help`.
@@ -54,5 +64,5 @@ Under systemd/Docker there is no stdin: edit `bans.txt` and restart, or run inte
 * systemd: `deploy/h3mp-server.service`.
 
 ## Still not done
-Authentication/encryption, index-server listing, mod-list enforcement, UPnP, benchmarks. Bans are by IP only and are not
-a substitute for authentication.
+Game-protocol authentication/encryption, mod-list enforcement, UPnP, benchmarks. Index-server
+passwords only gate browser joins; direct-IP access is not authenticated. Bans are by IP only.

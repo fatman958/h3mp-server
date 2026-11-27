@@ -50,6 +50,14 @@ public sealed class ServerConfig
     public int MaxTrackedObjects { get; set; } = 10000;
     /// <summary>Maximum total size of cached tracked-object packets (bytes).</summary>
     public long MaxObjectCacheBytes { get; set; } = 128L * 1024 * 1024;
+    /// <summary>Register this server with the H3MP public index server.</summary>
+    public bool IndexServerEnabled { get; set; }
+    /// <summary>H3MP index-server hostname or IP address.</summary>
+    public string IndexServerAddress { get; set; } = "h3mp.tommysoucy.vip";
+    /// <summary>H3MP index-server TCP port.</summary>
+    public int IndexServerPort { get; set; } = 7862;
+    /// <summary>Optional password used to protect joins through the H3MP server browser.</summary>
+    public string? IndexServerPassword { get; set; }
 
     /// <summary>
     /// EXPERIMENTAL stopgap. Unhandled client packets are forwarded unparsed to other players in the
@@ -89,6 +97,8 @@ public sealed class ServerConfig
         MaxConnectsPerIpPerMinute = Math.Max(0, MaxConnectsPerIpPerMinute);
         MaxPacketsPerSecond = Math.Max(0, MaxPacketsPerSecond);
         if (string.IsNullOrWhiteSpace(ListenAddress)) ListenAddress = "0.0.0.0";
+        if (string.IsNullOrWhiteSpace(IndexServerAddress)) IndexServerAddress = "h3mp.tommysoucy.vip";
+        IndexServerPort = Math.Clamp(IndexServerPort, 1, 65535);
         MetricsPort = Math.Clamp(MetricsPort, 0, 65535);
         if (string.IsNullOrWhiteSpace(MetricsListenAddress)) MetricsListenAddress = "127.0.0.1";
         MaxPacketBytes = Math.Clamp(MaxPacketBytes, 1024, 64 * 1024 * 1024);

@@ -41,6 +41,28 @@ for (int i = 0; i < args.Length; i++)
 // Config.json from the mod works as-is; if no path is given, pick up ./Config.json when present.
 configPath ??= File.Exists("Config.json") ? "Config.json" : null;
 var config = ServerConfig.Load(configPath);
+if (Environment.GetEnvironmentVariable("INDEX_SERVER_ENABLED") is { } indexEnabled)
+{
+    if (!bool.TryParse(indexEnabled, out bool enabled))
+    {
+        Console.Error.WriteLine("INDEX_SERVER_ENABLED must be true or false.");
+        return 2;
+    }
+    config.IndexServerEnabled = enabled;
+}
+if (Environment.GetEnvironmentVariable("INDEX_SERVER_ADDRESS") is { } indexAddress)
+    config.IndexServerAddress = indexAddress;
+if (Environment.GetEnvironmentVariable("INDEX_SERVER_PORT") is { } indexPort)
+{
+    if (!int.TryParse(indexPort, out int parsedIndexPort))
+    {
+        Console.Error.WriteLine("INDEX_SERVER_PORT must be an integer.");
+        return 2;
+    }
+    config.IndexServerPort = parsedIndexPort;
+}
+if (Environment.GetEnvironmentVariable("SERVER_PASSWORD") is { } serverPassword)
+    config.IndexServerPassword = serverPassword;
 if (port != null) config.Port = port.Value;
 if (maxClients != null) config.MaxClientCount = maxClients.Value;
 if (tickRate != null) config.TickRate = tickRate.Value;
