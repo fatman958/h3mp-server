@@ -10,7 +10,7 @@ Wants=network-online.target
 [Service]
 User=h3mp
 WorkingDirectory=/opt/h3mp
-ExecStart=/usr/bin/dotnet /opt/h3mp/H3MP.DedicatedServer.dll --config /opt/h3mp/Config.json --log-file /opt/h3mp/logs/server.log --no-console
+ExecStart=/usr/bin/dotnet /opt/h3mp/H3MP.DedicatedServer.dll --log-file /opt/h3mp/logs/server.log --no-console
 Restart=on-failure
 RestartSec=3
 # The server shuts down gracefully on SIGTERM (about 0.3 s).

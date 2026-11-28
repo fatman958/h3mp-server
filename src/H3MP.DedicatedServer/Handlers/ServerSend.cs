@@ -72,6 +72,29 @@ internal static class ServerSend
     public static void ClientDisconnect(GameServer s, int clientId)
         => ToAll(s, Packet.Create(ServerPackets.clientDisconnect).Write(clientId));
 
+    public static void PlayerDamage(ClientConnection to, ReadOnlySpan<byte> body)
+        => To(to, Packet.Create(ServerPackets.playerDamage).WriteRaw(body));
+
+    public static void BreakableGlassDamage(ClientConnection to, int trackedId, ReadOnlySpan<byte> body)
+        => To(to, Packet.Create(ServerPackets.breakableGlassDamage).Write(trackedId).WriteRaw(body));
+
+    public static void ObjectControllerPacket(ClientConnection to, int serverPacketId, int trackedId, ReadOnlySpan<byte> body)
+        => To(to, Packet.Create(serverPacketId).Write(trackedId).WriteRaw(body));
+
+    public static void GiveObjectControl(GameServer s, int trackedId, int controller, IEnumerable<int> debounce)
+    {
+        var packet = Packet.Create(ServerPackets.giveObjectControl)
+            .Write(trackedId)
+            .Write(controller);
+        int[] ids = debounce.ToArray();
+        packet.Write(ids.Length);
+        foreach (int id in ids) packet.Write(id);
+        ToAll(s, packet);
+    }
+
+    public static void DestroyObject(GameServer s, int trackedId, bool removeFromList, int exceptClientId = -1)
+        => ToAll(s, Packet.Create(ServerPackets.destroyObject).Write(trackedId).Write(removeFromList), exceptClientId);
+
     public static void ServerClosed(GameServer s)
         => ToAll(s, Packet.Create(ServerPackets.serverClosed));
 

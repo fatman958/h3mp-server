@@ -28,11 +28,11 @@ The egg disables the stdin admin console; use the panel to stop/restart the serv
 The startup server-name variable accepts letters, numbers, underscores, periods, and hyphens (no
 spaces), because Pterodactyl's startup command is shell-split.
 
-To list the server in H3MP's public browser, set **List on H3MP server browser** to `true`. The
-optional **Server browser password** is enforced for joins made through that browser. Direct-IP
-connections bypass the index server and are not password-protected. The server makes an outbound
-TCP connection to the configured index server; the allocated game port must still accept inbound
-TCP and UDP.
+To list the server in H3MP's public browser, set **List on H3MP server browser** to `true`. Then set
+the optional **Server browser password** in the egg's startup variables; leave it blank for no
+browser password. It is enforced only for joins made through that browser. Direct-IP connections
+bypass the index server and are not password-protected. The server makes an outbound TCP connection
+to the configured index server; the allocated game port must still accept inbound TCP and UDP.
 
 The server does not select or load an H3VR world. Players should choose the same scene and instance
 in H3VR when joining the server.

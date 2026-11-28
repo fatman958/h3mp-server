@@ -26,6 +26,7 @@ internal sealed class AdminConsole
         "  ban <id|ip>     ban an IP (a slot id means that client's IP) and disconnect it\n" +
         "  unban <ip>      remove a ban\n" +
         "  bans            list banned IPs\n" +
+        "  packets         show unhandled and experimental-relay packet counts\n" +
         "  metrics         show server metrics\n" +
         "  stop            shut the server down";
 
@@ -39,6 +40,7 @@ internal sealed class AdminConsole
             case "help": case "?": return Help;
             case "status": return Status();
             case "bans": return Bans();
+            case "packets": return PacketDiagnostics();
             case "metrics": return Metrics();
             case "stop": case "quit": case "exit": _requestStop(); return "Stopping...";
 
@@ -120,6 +122,28 @@ internal sealed class AdminConsole
         int syncWaiters = _server.PendingObjectSyncCount;
         int unhandledKinds = _server.UnhandledCounts.Count;
         long unhandledPackets = _server.UnhandledCounts.Values.Sum();
-        return $"players={players}\nobjects={objects}\nobject_sync_waiters={syncWaiters}\nunhandled_packet_kinds={unhandledKinds}\nunhandled_packets={unhandledPackets}";
+        return $"players={players}\nobjects={objects}\nobject_sync_waiters={syncWaiters}\nunhandled_packet_kinds={unhandledKinds}\nunhandled_packets={unhandledPackets}\nudp_send_queue_drops={_server.UdpSendQueueDrops}";
+    }
+
+    private string PacketDiagnostics()
+    {
+        var lines = new List<string>();
+        AddCounts("Unhandled", _server.UnhandledCounts);
+        AddCounts("Tracked-object controller routed", _server.ControllerRoutedCounts);
+        AddCounts("Experimental passthrough", _server.PassthroughCounts);
+        return lines.Count == 0 ? "No unhandled, controller-routed, or passthrough packets have been observed." : string.Join("\n", lines);
+
+        void AddCounts(string label, IReadOnlyDictionary<int, long> counts)
+        {
+            if (counts.Count == 0) return;
+            lines.Add(label + ":");
+            foreach (var (id, count) in counts.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key).Take(20))
+            {
+                string name = Enum.IsDefined(typeof(Protocol.ClientPackets), id)
+                    ? ((Protocol.ClientPackets)id).ToString()
+                    : id.ToString();
+                lines.Add($"  {name} ({id}): {count}");
+            }
+        }
     }
 }

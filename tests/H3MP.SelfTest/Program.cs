@@ -107,6 +107,19 @@ try
         Check(normalized.ServerName == "Default Server Name" && normalized.MinimumLogLevel == "Info" &&
               normalized.NameplateMode == 2 && normalized.RadarMode == 0,
               "nullable and out-of-range configuration values normalize safely");
+        Check(new ServerConfig().TickRate == 60, "default server tick rate is 60 Hz for smoother pose relays");
+
+        string directoryAsBanFile = Path.Combine(Path.GetTempPath(), $"h3mp-ban-dir-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directoryAsBanFile);
+        try
+        {
+            var unreadableBanList = new BanList(directoryAsBanFile);
+            Check(unreadableBanList.LoadError != null, "ban-file read failures are reported instead of silently ignored");
+        }
+        finally
+        {
+            Directory.Delete(directoryAsBanFile);
+        }
 
         bool missingConfigReported = false;
         try { ServerConfig.Load(Path.Combine(Path.GetTempPath(), $"h3mp-missing-{Guid.NewGuid():N}.json")); }
@@ -194,6 +207,94 @@ try
         Check(unlist.id == 4 && unlist.body.Remaining == 0,
               "graceful shutdown removes the server from the public listing");
         await indexStop;
+    }
+
+    Section("Object control handoff on room change and disconnect");
+    {
+        var handoff = new GameServer(new ServerConfig
+        {
+            Port = 0,
+            MaxClientCount = 3,
+            MaxConnectionsPerIp = 0,
+            MaxConnectsPerIpPerMinute = 0,
+            BanFile = null
+        }, new Logger { Min = LogLevel.Error });
+        handoff.Start();
+
+        var (owner, _) = await Join(handoff.Port, "owner", "Handoff");
+        var (peer, _) = await Join(handoff.Port, "peer", "Handoff");
+        await owner.ExpectTcp(ServerPackets.spawnPlayer);
+        Check(!(await owner.ExpectTcp(ServerPackets.updateRequest)).B(),
+              "joining peer requests the owner's current objects");
+        await owner.SendTcp(new W(ClientPackets.DoneSendingUpdaToDateObjects).I(peer.Id).Framed());
+        await peer.SendTcp(new W(ClientPackets.DoneLoadingScene).Framed());
+
+        await owner.SendTcp(new W(ClientPackets.trackedObject)
+            .I(-1).S("HandoffObject").I(owner.Id).I(owner.Id).I(-1).I(3)
+            .S("Handoff").I(0).B(false).I(99).B(true).Framed());
+        var ownerObject = await owner.ExpectTcp(ServerPackets.trackedObject);
+        int trackedId = ownerObject.I();
+        await peer.ExpectTcp(ServerPackets.trackedObject);
+        await peer.SendTcp(new W(ClientPackets.sosigLinkDamage).I(trackedId)
+            .Raw(new byte[] { 1, 0x10, 0x20 }).Framed());
+        var objectDamage = await owner.ExpectTcp(ServerPackets.sosigLinkDamage);
+        Check(objectDamage.I() == trackedId &&
+              objectDamage.Bytes.Skip(sizeof(int)).SequenceEqual(new byte[] { 1, 0x10, 0x20 }) &&
+              await OnLoop(handoff, () => handoff.ControllerRoutedCounts
+                  .GetValueOrDefault((int)ClientPackets.sosigLinkDamage)) == 1,
+              "controller-directed object damage works with passthrough disabled");
+
+        await owner.SendTcp(new W(ClientPackets.playerScene).S("Away").Framed());
+        var changedControl = await peer.ExpectTcp(ServerPackets.giveObjectControl);
+        int changedObjectId = changedControl.I();
+        int changedController = changedControl.I();
+        int changedDebounceCount = changedControl.I();
+        await owner.ExpectTcp(ServerPackets.giveObjectControl);
+        var leftRoom = await peer.ExpectTcp(ServerPackets.playerScene);
+        Check(changedObjectId == trackedId && changedController == peer.Id && changedDebounceCount == 0 &&
+              leftRoom.I() == owner.Id && leftRoom.S() == "Away" &&
+              await OnLoop(handoff, () => handoff.Objects.Get(trackedId) is
+                  { Controller: 2, Scene: "Handoff", Instance: 0 }),
+              "room changes transfer control without moving the tracked object to the new room");
+
+        var (watcher, watcherPackets) = await Join(handoff.Port, "watcher", "Handoff");
+        var cachedObject = watcherPackets.Single(packet => packet.id == ServerPackets.trackedObject).r;
+        cachedObject.I();
+        cachedObject.S();
+        cachedObject.I();
+        int cachedController = cachedObject.I();
+        await owner.ExpectTcp(ServerPackets.spawnPlayer);
+        await peer.ExpectTcp(ServerPackets.spawnPlayer);
+        Check(!(await peer.ExpectTcp(ServerPackets.updateRequest)).B(),
+              "late join asks the current object controller for a fresh snapshot");
+        await peer.SendTcp(new W(ClientPackets.DoneSendingUpdaToDateObjects).I(watcher.Id).Framed());
+        await watcher.SendTcp(new W(ClientPackets.DoneLoadingScene).Framed());
+        Check(cachedController == peer.Id,
+              "late-join object snapshots advertise the current controller");
+        await watcher.ExpectTcp(ServerPackets.trackedObject);
+
+        peer.Dispose();
+        var disconnectedControl = await watcher.ExpectTcp(ServerPackets.giveObjectControl);
+        var ownerControlNotice = await owner.ExpectTcp(ServerPackets.giveObjectControl);
+        await watcher.ExpectTcp(ServerPackets.clientDisconnect);
+        await owner.ExpectTcp(ServerPackets.clientDisconnect);
+        Check(ownerControlNotice.I() == trackedId && ownerControlNotice.I() == watcher.Id,
+              "all clients receive the control handoff, including clients outside the object room");
+        Check(disconnectedControl.I() == trackedId && disconnectedControl.I() == watcher.Id &&
+              disconnectedControl.I() == 0 &&
+              await OnLoop(handoff, () => handoff.Objects.Get(trackedId)?.Controller) == watcher.Id,
+              "disconnect transfers object control to a remaining peer");
+
+        watcher.Dispose();
+        var destroyed = await owner.ExpectTcp(ServerPackets.destroyObject);
+        Check(destroyed.I() == trackedId && destroyed.B() &&
+              await OnLoop(handoff, () => handoff.Objects.Get(trackedId)) == null,
+              "last peer leaving destroys the abandoned object for all clients");
+        await owner.ExpectTcp(ServerPackets.clientDisconnect);
+        await handoff.StopAsync();
+        owner.Dispose();
+        peer.Dispose();
+        watcher.Dispose();
     }
 
     var cfg = new ServerConfig { Port = 0, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024 };
@@ -349,6 +450,11 @@ try
 
         await A.SendTcp(new W(ClientPackets.ping).L(123456789).Framed());
         Check((await A.ExpectTcp(ServerPackets.ping)).L() == 123456789, "ping echoes the client timestamp");
+
+        await A.SendTcp(new W(ClientPackets.ping).L(111).I(1).Framed());
+        await A.SendTcp(new W(ClientPackets.ping).L(222).Framed());
+        Check((await A.ExpectTcp(ServerPackets.ping)).L() == 222,
+              "ping packets with trailing fields are rejected instead of misparsed");
     }
 
     Section("Tracked object registration");
@@ -408,6 +514,39 @@ try
         }
         Check(cached is { Controller: 1, Scene: "Arena", Instance: 7 } && replayClearsLocalIndex,
               "replay cache records the object without the creator-specific local tracked ID");
+
+        A.SendUdpBatched(new W(ClientPackets.trackedObjects).Raw(new byte[] { 1 }).I(trackedId)
+            .Raw(new byte[] { 0xAA }).Framed());
+        var trackedUpdate = await TestClient.Next(B.Udp, 500);
+        var udpRelayCount = await OnLoop(server, () =>
+            server.PassthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects));
+        Check(trackedUpdate is { id: (int)ServerPackets.trackedObjects } &&
+              trackedUpdate.Value.body[0] == 1 &&
+              BinaryPrimitives.ReadInt32LittleEndian(trackedUpdate.Value.body.AsSpan(1)) == trackedId &&
+              trackedUpdate.Value.body[^1] == 0xAA && udpRelayCount == 1,
+              $"tracked-object state updates retain H3MP's UDP transport (relay count {udpRelayCount})");
+
+        await B.SendTcp(new W(ClientPackets.breakableGlassDamage).I(trackedId)
+            .Raw(new byte[] { 0x10, 0x20 }).Framed());
+        var glassDamage = await TestClient.Next(A.Tcp, 500);
+        Check(glassDamage is { id: (int)ServerPackets.breakableGlassDamage } &&
+              BinaryPrimitives.ReadInt32LittleEndian(glassDamage.Value.body) == trackedId &&
+              glassDamage.Value.body[^2..].SequenceEqual(new byte[] { 0x10, 0x20 }) &&
+              (await B.Drain(B.Tcp, 100)).Count == 0,
+              "breakable-glass damage is routed only to the tracked object's controller");
+
+        await A.SendTcp(new W(ClientPackets.playerDamage).I(B.Id).F(0.75f).B(true)
+            .Raw(new byte[] { 0x33 }).Framed());
+        var playerDamage = await B.ExpectTcp(ServerPackets.playerDamage);
+        Check(playerDamage.F() == 0.75f && playerDamage.B() && playerDamage.Bytes[^1] == 0x33 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "player damage is routed to its target with the target ID removed");
+
+        var passthroughCounts = await OnLoop(server, () => server.PassthroughCounts.ToDictionary(k => k.Key, v => v.Value));
+        Check(passthroughCounts.GetValueOrDefault((int)ClientPackets.weaponFire) == 1 &&
+              passthroughCounts.GetValueOrDefault((int)ClientPackets.sosigPickupItem) == 1 &&
+              passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1,
+              "diagnostics count experimental packet relays by client packet ID");
     }
 
     Section("TCP framing robustness");
@@ -600,8 +739,11 @@ try
             var metrics = await http.GetAsync($"http://127.0.0.1:{metricsPort}/metrics");
             string metricsBody = await metrics.Content.ReadAsStringAsync();
             Check(metrics.StatusCode == System.Net.HttpStatusCode.OK &&
-                  metricsBody.Contains("h3mp_object_sync_waiters 0"),
-                  "metrics endpoint includes pending object-sync waiters");
+                  metricsBody.Contains("h3mp_object_sync_waiters 0") &&
+                  metricsBody.Contains("h3mp_passthrough_packets_total") &&
+                  metricsBody.Contains("h3mp_object_controller_routed_packets_total") &&
+                  metricsBody.Contains("h3mp_udp_send_queue_drops_total"),
+                  "metrics endpoint includes object sync, controller routing, passthrough, and UDP queue diagnostics");
             var missing = await http.GetAsync($"http://127.0.0.1:{metricsPort}/missing");
             Check(missing.StatusCode == System.Net.HttpStatusCode.NotFound,
                   "unknown metrics paths return 404 rather than server metrics");

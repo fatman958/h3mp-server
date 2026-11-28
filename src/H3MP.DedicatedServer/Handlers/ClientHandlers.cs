@@ -26,6 +26,28 @@ internal sealed class ClientHandlers
         Register(ClientPackets.playerInstance, PlayerInstance);
         Register(ClientPackets.playerIFF, PlayerIFF);
         Register(ClientPackets.playerColor, PlayerColor);
+        Register(ClientPackets.playerDamage, PlayerDamage);
+        Register(ClientPackets.breakableGlassDamage, BreakableGlassDamage);
+        foreach (var packet in new[]
+        {
+            ClientPackets.sosigLinkDamage,
+            ClientPackets.autoMeaterDamage,
+            ClientPackets.autoMeaterHitZoneDamage,
+            ClientPackets.encryptionDamage,
+            ClientPackets.sosigWearableDamage,
+            ClientPackets.encryptionSubDamage,
+            ClientPackets.sosigWeaponDamage,
+            ClientPackets.remoteMissileDamage,
+            ClientPackets.stingerMissileDamage,
+            ClientPackets.molotovDamage,
+            ClientPackets.roundDamage,
+            ClientPackets.gasCuboidDamage,
+            ClientPackets.gasCuboidHandleDamage,
+            ClientPackets.floaterDamage,
+            ClientPackets.floaterCoreDamage,
+            ClientPackets.hazeDamage,
+        })
+            Register(packet, (s, c, p) => s.RelayObjectControllerPacket(c, packet, p));
         Register(ClientPackets.batchedPacket, BatchedPackets);
         Register(ClientPackets.clientDisconnect, ClientDisconnect);
         Register(ClientPackets.trackedObject, (s, c, p) => s.HandleRegistryPacket(c, ClientPackets.trackedObject, p));
@@ -92,6 +114,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         int iff = p.ReadInt();
         int color = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in welcomeReceived.");
 
         if (claimedId != c.Id)
             s.Log.Warn($"Client in slot {c.Id} claims ID {claimedId}; using {c.Id}.");
@@ -101,7 +124,11 @@ internal sealed class ClientHandlers
 
     /// <summary>[long clientTimeMs] — echoed back so the client can compute round-trip time.</summary>
     private static void Ping(GameServer s, ClientConnection c, Packet p)
-        => ServerSend.Ping(c, p.ReadLong());
+    {
+        long timestamp = p.ReadLong();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in ping.");
+        ServerSend.Ping(c, timestamp);
+    }
 
     /// <summary>
     /// 10 x (Vector3|Quaternion) pose, float health, int maxHealth, short extraLen, extra bytes.
@@ -150,6 +177,7 @@ internal sealed class ClientHandlers
     {
         var player = c.Player!;
         string scene = ReadBounded(p, MaxScene, "scene");
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in playerScene.");
         s.MovePlayer(player, scene, player.Instance);
         ServerSend.PlayerScene(s, player.Id, scene);
         s.RequestObjectSync(c);
@@ -161,6 +189,7 @@ internal sealed class ClientHandlers
         var player = c.Player!;
         int instance = p.ReadInt();
         bool wasLoading = p.ReadBool();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in playerInstance.");
         s.MovePlayer(player, player.Scene, instance);
         ServerSend.PlayerInstance(s, player.Id, instance);
         if (!wasLoading)
@@ -171,6 +200,7 @@ internal sealed class ClientHandlers
     private static void PlayerIFF(GameServer s, ClientConnection c, Packet p)
     {
         int iff = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in playerIFF.");
         c.Player!.IFF = iff;
         ServerSend.PlayerIFF(s, c.Id, iff);
     }
@@ -180,11 +210,20 @@ internal sealed class ClientHandlers
     {
         int id = p.ReadInt();
         int index = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in playerColor.");
         // Upstream lets the host recolor anyone; with no host here, a client may only set its own.
         if (id != c.Id) { s.Log.Debug($"Client {c.Id} tried to set color of player {id}; ignored."); return; }
         c.Player!.ColorIndex = index;
         ServerSend.PlayerColor(s, c.Id, index);
     }
+
+    /// <summary>[int targetPlayerId][opaque upstream Damage fields]</summary>
+    private static void PlayerDamage(GameServer s, ClientConnection c, Packet p)
+        => s.RelayPlayerDamage(c, p.ReadInt(), p.PeekRemaining());
+
+    /// <summary>[int trackedId][opaque upstream Damage fields], delivered to the object's controller.</summary>
+    private static void BreakableGlassDamage(GameServer s, ClientConnection c, Packet p)
+        => s.RelayBreakableGlassDamage(c, p.ReadInt(), p.PeekRemaining());
 
     /// <summary>
     /// Clients upload most UDP traffic (player state included) as batches:
@@ -211,6 +250,7 @@ internal sealed class ClientHandlers
     private static void ClientDisconnect(GameServer s, ClientConnection c, Packet p)
     {
         long sentAt = p.ReadLong();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in clientDisconnect.");
         if (c.OpenedAtUnixMs < sentAt) s.Disconnect(c, "client requested disconnect");
         else s.Log.Debug($"Ignoring stale clientDisconnect from client {c.Id}");
     }

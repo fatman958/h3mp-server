@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using H3MP.DedicatedServer;
 using H3MP.DedicatedServer.Net;
 
@@ -11,36 +12,65 @@ string? name = null, listen = null, logFile = null, logLevel = null;
 bool noConsole = false;
 var log = new Logger();
 
-for (int i = 0; i < args.Length; i++)
+try
 {
-    switch (args[i])
+    for (int i = 0; i < args.Length; i++)
     {
-        case "--config": configPath = Next(); break;
-        case "--port": port = int.Parse(Next()); break;
-        case "--max-clients": maxClients = int.Parse(Next()); break;
-        case "--tick-rate": tickRate = int.Parse(Next()); break;
-        case "--name": name = Next(); break;
-        case "--listen": listen = Next(); break;          // "0.0.0.0" (default, IPv4) or "::" (IPv6 + IPv4)
-        case "--log-file": logFile = Next(); break;
-        case "--log-level": logLevel = Next(); break;
-        case "--metrics-port": metricsPort = int.Parse(Next()); break;
-        case "--no-console": noConsole = true; break;     // don't read admin commands from stdin
-        case "-v": case "--verbose": log.Min = LogLevel.Debug; break;
-        case "-h": case "--help":
-            Console.WriteLine("H3MP.DedicatedServer [--config Config.json] [--port N] [--max-clients N] [--tick-rate N] [--name S]\n" +
-                              "                      [--listen ADDR] [--log-file PATH] [--log-level LEVEL] [--metrics-port N] [--no-console] [-v]\n" +
-                              "Admin commands are read from stdin; type 'help' while running.");
-            return 0;
-        default:
-            Console.Error.WriteLine($"Unknown argument: {args[i]}");
-            return 2;
+        switch (args[i])
+        {
+            case "--config": configPath = Next(); break;
+            case "--port": port = ParseInt(Next(), "--port", 1, 65535); break;
+            case "--max-clients": maxClients = ParseInt(Next(), "--max-clients", 1, 1024); break;
+            case "--tick-rate": tickRate = ParseInt(Next(), "--tick-rate", 1, 255); break;
+            case "--name": name = Next(); break;
+            case "--listen": listen = Next(); break;
+            case "--log-file": logFile = Next(); break;
+            case "--log-level": logLevel = Next(); break;
+            case "--metrics-port": metricsPort = ParseInt(Next(), "--metrics-port", 0, 65535); break;
+            case "--no-console": noConsole = true; break;
+            case "-v": case "--verbose": log.Min = LogLevel.Debug; break;
+            case "-h": case "--help":
+                PrintHelp();
+                return 0;
+            default:
+                throw new ArgumentException($"Unknown argument \"{args[i]}\".");
+        }
+        string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
     }
-    string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
+}
+catch (ArgumentException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    Console.Error.WriteLine("Run with --help for usage.");
+    return 2;
+}
+
+static int ParseInt(string value, string name, int min, int max)
+{
+    if (!int.TryParse(value, out int parsed) || parsed < min || parsed > max)
+        throw new ArgumentException($"{name} must be an integer between {min} and {max}.");
+    return parsed;
+}
+
+static void PrintHelp()
+{
+    Console.WriteLine("H3MP.DedicatedServer [--config Config.json] [--port N] [--max-clients N] [--tick-rate N] [--name S]\n" +
+                      "                      [--listen ADDR] [--log-file PATH] [--log-level LEVEL] [--metrics-port N] [--no-console] [-v]\n" +
+                      "Admin commands are read from stdin; type 'help' while running.");
 }
 
 // Config.json from the mod works as-is; if no path is given, pick up ./Config.json when present.
 configPath ??= File.Exists("Config.json") ? "Config.json" : null;
-var config = ServerConfig.Load(configPath);
+ServerConfig config;
+try
+{
+    config = ServerConfig.Load(configPath);
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+{
+    Console.Error.WriteLine($"Could not load configuration file \"{configPath}\": {ex.Message}");
+    return 2;
+}
 if (Environment.GetEnvironmentVariable("INDEX_SERVER_ENABLED") is { } indexEnabled)
 {
     if (!bool.TryParse(indexEnabled, out bool enabled))
@@ -60,6 +90,15 @@ if (Environment.GetEnvironmentVariable("INDEX_SERVER_PORT") is { } indexPort)
         return 2;
     }
     config.IndexServerPort = parsedIndexPort;
+}
+if (Environment.GetEnvironmentVariable("TICK_RATE") is { } tickRateEnvironment)
+{
+    if (!int.TryParse(tickRateEnvironment, out int parsedTickRate) || parsedTickRate is < 1 or > 255)
+    {
+        Console.Error.WriteLine("TICK_RATE must be an integer between 1 and 255.");
+        return 2;
+    }
+    config.TickRate = parsedTickRate;
 }
 if (Environment.GetEnvironmentVariable("SERVER_PASSWORD") is { } serverPassword)
     config.IndexServerPassword = serverPassword;

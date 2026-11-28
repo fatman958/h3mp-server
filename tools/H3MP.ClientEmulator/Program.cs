@@ -104,7 +104,7 @@ internal sealed record EmulatorOptions(
     public static EmulatorOptions Parse(string[] args)
     {
         string host = "127.0.0.1";
-        int port = 7863, instance = 0, iff = 0, color = 0, clients = 1, duration = 0, stateHz = 20;
+        int port = 7863, instance = 0, iff = 0, color = 0, clients = 1, duration = 0, stateHz = 60;
         float x = 0f, y = 0f, z = 0f;
         string name = "H3MP-TestClient", scene = "IndoorRange_Updated";
         bool positionSpecified = false, verbose = false;
@@ -178,7 +178,7 @@ internal sealed record EmulatorOptions(
             "  --color N                   Player color index (default 0)\n" +
             "  --clients N                 Join sequentially, then test peer/object sync (1-32)\n" +
             "  --x/--y/--z N               Set explicit position; otherwise auto-place near a real H3VR player\n" +
-            "  --state-hz N                Stationary pose updates per second (default 20)\n" +
+            "  --state-hz N                Stationary pose updates per second (default 60)\n" +
             "  --duration-seconds N        Stay connected after sync; 0 runs until Ctrl+C (default 0)\n" +
             "  --verbose                   Print otherwise-summarized packets\n\n" +
             "This wire-level test client sends a stationary player pose; it does not load Unity or create game objects.");

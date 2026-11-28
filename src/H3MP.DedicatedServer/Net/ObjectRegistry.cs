@@ -32,6 +32,21 @@ public sealed class ObjectRegistry
         _objects[trackedId] = new Entry(trackedId, controller, scene, instance, packetId, copy);
     }
 
+    public void UpdateController(int trackedId, int controller)
+    {
+        if (!_objects.TryGetValue(trackedId, out var entry)) return;
+
+        byte[] body = (byte[])entry.LastPacket.Clone();
+        var packet = Protocol.Packet.Parse(body);
+        _ = packet.ReadInt();
+        _ = packet.ReadString();
+        _ = packet.ReadInt();
+        int controllerOffset = body.Length - packet.UnreadLength;
+        _ = packet.ReadInt();
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(controllerOffset), controller);
+        Update(trackedId, controller, entry.Scene, entry.Instance, entry.PacketId, body);
+    }
+
     public bool CanStore(int trackedId, int packetBytes, int maxObjects, long maxBytes)
     {
         _objects.TryGetValue(trackedId, out var existing);
@@ -50,15 +65,6 @@ public sealed class ObjectRegistry
     {
         foreach (var id in _objects.Where(o => o.Value.Controller == controller).Select(o => o.Key).ToArray())
             Remove(id);
-    }
-
-    public void MoveController(int controller, string scene, int instance)
-    {
-        foreach (var id in _objects.Where(o => o.Value.Controller == controller).Select(o => o.Key).ToArray())
-        {
-            var entry = _objects[id];
-            _objects[id] = entry with { Scene = scene, Instance = instance };
-        }
     }
 
     public Entry? Get(int trackedId) => _objects.TryGetValue(trackedId, out var entry) ? entry : null;

@@ -4,6 +4,7 @@
 | Key | Default | Meaning |
 |---|---|---|
 | `ListenAddress` | `0.0.0.0` | `::` = dual-stack IPv6 + IPv4 on one port (needs IPv6 enabled on the host) |
+| `TickRate` | 60 | server update/UDP pose-relay frequency in Hz; higher rates increase network traffic |
 | `LogFile` | `logs/h3mp-server.log` | also log to this file (dated lines, rotates to `FILE.1` at 10 MB); set `null` to disable |
 | `MinimumLogLevel` | `Info` | `Trace`, `Debug`, `Info`, `Warn`, or `Error` |
 | `LogPacketPayloads` | `false` | at `Trace`, include up to 48 bytes of packet-body hex (can expose gameplay data) |
@@ -56,7 +57,8 @@ access to the configured index-server address; clients still need inbound TCP an
 game port.
 
 ## Admin console (stdin)
-`status`, `kick <id>`, `ban <id|ip>`, `unban <ip>`, `bans`, `stop`, `help`.
+`status`, `packets`, `kick <id>`, `ban <id|ip>`, `unban <ip>`, `bans`, `stop`, `help`.
+Use `packets` to inspect counts for unhandled packets and experimental relays.
 Under systemd/Docker there is no stdin: edit `bans.txt` and restart, or run interactively when you need it.
 
 ## Deploy

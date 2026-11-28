@@ -41,8 +41,11 @@ follow *upstream's* behavior, not just the server's).
 
 ## Status note
 Experimental implementation is present for phases 2-5 as described below:
-* Object and TNH packets use opaque passthrough plus a tracked-ID registry.
+* Object and TNH packets still rely partly on opaque passthrough plus a tracked-ID registry.
+* Controller departure now transfers tracked objects to a peer in the same room or removes them
+  when no peer remains. Player damage and breakable-glass damage use explicit target routing.
 * Weapon, sosig, effect, and spectator packets use matching-name room relays.
 * Optional Prometheus-style `/metrics` and `/healthz` endpoints are available.
 * Mod-list enforcement, game-protocol authentication/encryption, and UPnP remain unimplemented.
 * Index-server passwords only gate browser joins; direct-IP joins bypass the index server.
+* Startup reports the H3MP 1.14.1 protocol target, but clients do not identify their version during join.

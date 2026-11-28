@@ -29,11 +29,16 @@ Clients connect with the mod's normal "join" using the server's IP and port.
 
 Options: `--config <file>` `--port` `--max-clients` `--tick-rate` `--name` `--metrics-port`
 `--log-file` `--log-level` (`Trace|Debug|Info|Warn|Error`) `-v` (Debug).
+The default server tick rate is 60 Hz to reduce pose-relay latency; lower it with `--tick-rate` if
+bandwidth is constrained.
 Detailed logs go to `logs/h3mp-server.log` by default. For packet hex, set `MinimumLogLevel` to `Trace`
 and `LogPacketPayloads` to `true` in config.
 The mod's own `Config.json` works as a config file; unknown keys are ignored. Extra keys:
 `ColorByIFF`, `NameplateMode`, `RadarMode`, `RadarColor` (host-only toggles in the mod, static here),
 `HandshakeTimeoutSeconds`, `MaxPacketBytes`.
+To create a config using the server defaults, copy [`Config.example.json`](Config.example.json) to
+`Config.json` in the server's working directory. `Config.json` is optional; without it, defaults are
+used automatically.
 
 ## Test
 

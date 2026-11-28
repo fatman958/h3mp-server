@@ -36,6 +36,8 @@ public sealed class GameServer
     private readonly Dictionary<int, List<int>> _clientsWaitingUpDate = new();
     private readonly Dictionary<int, List<int>> _loadingClientsWaitingFrom = new();    // instance -> player count (needed for TNH later)
     private readonly Dictionary<int, long> _unhandled = new();
+    private readonly Dictionary<int, long> _passthrough = new();
+    private readonly Dictionary<int, long> _controllerRouted = new();
     private readonly Dictionary<string, long> _udpDrops = new(StringComparer.Ordinal);
     private readonly ClientHandlers _handlers = new();
     private readonly Channel<LoopWork> _loop = Channel.CreateBounded<LoopWork>(
@@ -61,6 +63,7 @@ public sealed class GameServer
     private long _lastSweepMs;
     private int _rejectedSinceSweep;
     private long _udpQueueDrops;
+    private long _udpSendQueueDrops;
 
     private readonly record struct LoopWork(Action Action, int NetworkBytes);
 
@@ -122,6 +125,8 @@ public sealed class GameServer
         Config = config;
         Log = log ?? new Logger();
         Bans = new BanList(config.BanFile);
+        if (!string.IsNullOrEmpty(Bans.LoadError))
+            Log.Warn($"Could not load ban file \"{Logger.Clean(config.BanFile)}\": {Bans.LoadError}");
         _slots = new ClientConnection?[config.MaxClientCount + 1];
     }
 
@@ -137,6 +142,7 @@ public sealed class GameServer
     public long NowMs => _clock.ElapsedMilliseconds;
     public int PlayerCount => Registered().Count();
     public int PendingObjectSyncCount => _clientsWaitingUpDate.Values.Sum(destinations => destinations.Count);
+    public long UdpSendQueueDrops => Interlocked.Read(ref _udpSendQueueDrops);
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -163,6 +169,8 @@ public sealed class GameServer
         Log.Info($"Diagnostics: level={Logger.Clean(Config.MinimumLogLevel, 16)}, " +
                  $"file={(string.IsNullOrWhiteSpace(Config.LogFile) ? "disabled" : Path.GetFullPath(Config.LogFile))}, " +
                  $"packetPayloads={(Config.LogPacketPayloads ? "enabled" : "disabled")}.");
+        Log.Info($"Protocol target: H3MP {ProtocolCompatibility.TargetH3mpVersion} " +
+                 $"({Enum.GetValues<ClientPackets>().Length} client and {Enum.GetValues<ServerPackets>().Length} server packet IDs; client version is not negotiated).");
 
         _tasks.Add(Task.Run(RunLoopAsync));
         _tasks.Add(Task.Run(AcceptLoopAsync));
@@ -375,10 +383,21 @@ public sealed class GameServer
         sb.AppendLine("# HELP h3mp_udp_queue_drops_total UDP datagrams dropped when bounded game-loop work is full.");
         sb.AppendLine("# TYPE h3mp_udp_queue_drops_total counter");
         sb.AppendLine($"h3mp_udp_queue_drops_total {Interlocked.Read(ref _udpQueueDrops)}");
+        sb.AppendLine("# HELP h3mp_udp_send_queue_drops_total UDP packets dropped because a client's outbound queue is full.");
+        sb.AppendLine("# TYPE h3mp_udp_send_queue_drops_total counter");
+        sb.AppendLine($"h3mp_udp_send_queue_drops_total {Interlocked.Read(ref _udpSendQueueDrops)}");
         sb.AppendLine("# HELP h3mp_unhandled_packets_total Unhandled client packet occurrences.");
         sb.AppendLine("# TYPE h3mp_unhandled_packets_total counter");
         foreach (var pair in _unhandled)
             sb.AppendLine($"h3mp_unhandled_packets_total{{packet=\"{pair.Key}\"}} {pair.Value}");
+        sb.AppendLine("# HELP h3mp_passthrough_packets_total Unvalidated packets relayed by the experimental passthrough.");
+        sb.AppendLine("# TYPE h3mp_passthrough_packets_total counter");
+        foreach (var pair in _passthrough)
+            sb.AppendLine($"h3mp_passthrough_packets_total{{packet=\"{((ClientPackets)pair.Key)}\"}} {pair.Value}");
+        sb.AppendLine("# HELP h3mp_object_controller_routed_packets_total Packets routed to tracked-object controllers.");
+        sb.AppendLine("# TYPE h3mp_object_controller_routed_packets_total counter");
+        foreach (var pair in _controllerRouted)
+            sb.AppendLine($"h3mp_object_controller_routed_packets_total{{packet=\"{((ClientPackets)pair.Key)}\"}} {pair.Value}");
         return sb.ToString();
     }
 
@@ -647,13 +666,68 @@ public sealed class GameServer
         if (room.Count <= 1)
             return true;
 
+        _passthrough.TryGetValue(id, out long count);
+        _passthrough[id] = count + 1;
         byte[] framed = Packet.Create(serverId).WriteRaw(p.PeekRemaining()).ToFramed();
         foreach (int other in room)
         {
             if (other != conn.Player.Id)
-                GetConnection(other)?.SendTcp(framed);
+            {
+                var target = GetConnection(other);
+                if (target == null) continue;
+                if (id == (int)ClientPackets.trackedObjects)
+                    QueueUdp(target, framed);
+                else
+                    target.SendTcp(framed);
+            }
         }
         return true;
+    }
+
+    internal void RelayPlayerDamage(ClientConnection from, int targetId, ReadOnlySpan<byte> body)
+    {
+        var target = GetConnection(targetId);
+        if (target?.Player is not { } targetPlayer ||
+            targetPlayer.Scene != from.Player!.Scene || targetPlayer.Instance != from.Player.Instance)
+        {
+            Log.Debug($"Ignoring playerDamage from client {from.Id} to unavailable/out-of-room player {targetId}.");
+            return;
+        }
+        ServerSend.PlayerDamage(target, body);
+    }
+
+    internal void RelayBreakableGlassDamage(ClientConnection from, int trackedId, ReadOnlySpan<byte> body)
+    {
+        var entry = Objects.Get(trackedId);
+        var target = entry == null ? null : GetConnection(entry.Controller);
+        if (entry == null || entry.Scene != from.Player!.Scene || entry.Instance != from.Player.Instance ||
+            target?.Player is not { } targetPlayer ||
+            targetPlayer.Scene != entry.Scene || targetPlayer.Instance != entry.Instance)
+        {
+            Log.Debug($"Ignoring breakableGlassDamage from client {from.Id} for unavailable/out-of-room object {trackedId}.");
+            return;
+        }
+        ServerSend.BreakableGlassDamage(target, trackedId, body);
+    }
+
+    internal void RelayObjectControllerPacket(ClientConnection from, ClientPackets packet, Packet p)
+    {
+        int trackedId = p.ReadInt();
+        var entry = Objects.Get(trackedId);
+        var target = entry == null ? null : GetConnection(entry.Controller);
+        if (entry == null || entry.Scene != from.Player!.Scene || entry.Instance != from.Player.Instance ||
+            target?.Player is not { } targetPlayer ||
+            targetPlayer.Scene != entry.Scene || targetPlayer.Instance != entry.Instance)
+        {
+            Log.Debug($"Ignoring {packet} from client {from.Id} for unavailable/out-of-room object {trackedId}.");
+            return;
+        }
+
+        if (!_passMap.TryGetValue((int)packet, out int serverPacketId))
+            throw new InvalidOperationException($"No server packet mapping exists for controller-routed packet {packet}.");
+        ServerSend.ObjectControllerPacket(target, serverPacketId, trackedId, p.PeekRemaining());
+        _controllerRouted.TryGetValue((int)packet, out long count);
+        _controllerRouted[(int)packet] = count + 1;
     }
 
     internal void RequestObjectSync(ClientConnection destination)
@@ -817,13 +891,23 @@ public sealed class GameServer
             return;
         }
 
+        if (packet == ClientPackets.giveObjectControl)
+        {
+            HandleGiveObjectControl(conn, body);
+            return;
+        }
+
         if (packet == ClientPackets.destroyObject)
         {
-            if (body.Length < 5) throw new ProtocolException("truncated destroyObject.");
-            int trackedId = BinaryPrimitives.ReadInt32LittleEndian(body);
+            var destroy = Packet.Parse(body);
+            int trackedId = destroy.ReadInt();
+            bool removeFromList = destroy.ReadBool();
+            if (destroy.UnreadLength != 0) throw new ProtocolException("trailing bytes in destroyObject.");
             if (!OwnsObject(conn, trackedId, packet)) return;
             Objects.Remove(trackedId);
             Log.Debug($"Object registry destroy id={trackedId} controller={conn.Id}.");
+            ServerSend.DestroyObject(this, trackedId, removeFromList, conn.Id);
+            return;
         }
         else if (packet == ClientPackets.updateObjectRequest)
         {
@@ -877,23 +961,6 @@ public sealed class GameServer
             int trackedId = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(idOffset));
             if (!OwnsObject(conn, trackedId, packet)) return;
 
-            if (packet == ClientPackets.giveObjectControl)
-            {
-                if (body.Length < 8) throw new ProtocolException("truncated giveObjectControl.");
-                int newController = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(4));
-                var entry = Objects.Get(trackedId)!;
-                if (newController != -1)
-                {
-                    var target = GetConnection(newController);
-                    if (target?.Player is not { } targetPlayer ||
-                        targetPlayer.Scene != entry.Scene || targetPlayer.Instance != entry.Instance)
-                    {
-                        Log.Debug($"Ignoring invalid object controller transfer id={trackedId} target={newController}.");
-                        return;
-                    }
-                }
-                Objects.Update(trackedId, newController, entry.Scene, entry.Instance, entry.PacketId, entry.LastPacket);
-            }
         }
 
         if (packet == ClientPackets.updateObjectRequest)
@@ -915,6 +982,50 @@ public sealed class GameServer
         }
 
         TryPassthrough(conn, (int)packet, p);
+    }
+
+    private void HandleGiveObjectControl(ClientConnection conn, byte[] body)
+    {
+        var packet = Packet.Parse(body);
+        int trackedId = packet.ReadInt();
+        int requestedController = packet.ReadInt();
+        int debounceCount = packet.ReadInt();
+        if (debounceCount < 0 || debounceCount > Config.MaxClientCount)
+            throw new ProtocolException($"invalid giveObjectControl debounce count {debounceCount}.");
+        var debounce = new HashSet<int>();
+        for (int i = 0; i < debounceCount; i++)
+            debounce.Add(packet.ReadInt());
+        if (packet.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in giveObjectControl.");
+        if (!OwnsObject(conn, trackedId, ClientPackets.giveObjectControl)) return;
+
+        var entry = Objects.Get(trackedId)!;
+        int controller = requestedController;
+        if (controller == -1)
+        {
+            controller = Rooms.In(entry.Scene, entry.Instance)
+                .Where(id => id != conn.Id && !debounce.Contains(id))
+                .OrderBy(id => id)
+                .FirstOrDefault();
+            if (controller == 0)
+            {
+                Objects.Remove(trackedId);
+                ServerSend.DestroyObject(this, trackedId, removeFromList: true);
+                Log.Info($"Destroyed object {trackedId}; no client could take control.");
+                return;
+            }
+        }
+
+        var target = GetConnection(controller);
+        if (controller <= 0 || target?.Player is not { } player ||
+            player.Scene != entry.Scene || player.Instance != entry.Instance)
+        {
+            Log.Debug($"Ignoring invalid object controller transfer id={trackedId} target={controller}.");
+            return;
+        }
+
+        Objects.UpdateController(trackedId, controller);
+        ServerSend.GiveObjectControl(this, trackedId, controller, debounce);
     }
 
     private void HandleTrackedObject(ClientConnection conn, byte[] body)
@@ -981,6 +1092,34 @@ public sealed class GameServer
     }
 
     public IReadOnlyDictionary<int, long> UnhandledCounts => _unhandled;
+    public IReadOnlyDictionary<int, long> PassthroughCounts => _passthrough;
+    public IReadOnlyDictionary<int, long> ControllerRoutedCounts => _controllerRouted;
+
+    private void ReleaseObjectsForClient(int clientId, string scene, int instance)
+    {
+        int newController = Rooms.In(scene, instance)
+            .Where(id => id != clientId && GetConnection(id)?.Player != null)
+            .OrderBy(id => id)
+            .FirstOrDefault();
+
+        foreach (var entry in Objects.Entries
+                     .Where(item => item.Controller == clientId && item.Scene == scene && item.Instance == instance)
+                     .ToArray())
+        {
+            if (newController > 0)
+            {
+                Objects.UpdateController(entry.TrackedId, newController);
+                ServerSend.GiveObjectControl(this, entry.TrackedId, newController, Array.Empty<int>());
+                Log.Info($"Transferred object {entry.TrackedId} control from client {clientId} to {newController}.");
+            }
+            else
+            {
+                Objects.Remove(entry.TrackedId);
+                ServerSend.DestroyObject(this, entry.TrackedId, removeFromList: true);
+                Log.Info($"Destroyed object {entry.TrackedId}; client {clientId} left with no peer to take control.");
+            }
+        }
+    }
 
     private void Tick()
     {
@@ -1024,7 +1163,11 @@ public sealed class GameServer
             for (int i = 0; i < q.Count; i++)
                 if (q[i].Key == key) { q[i] = new QueuedUdp(key, framed); return; }
         }
-        if (q.Count >= 4096) return;   // pathological backlog; UDP is lossy by design
+        if (q.Count >= 4096)
+        {
+            Interlocked.Increment(ref _udpSendQueueDrops);
+            return;   // pathological backlog; UDP is lossy by design
+        }
         q.Add(new QueuedUdp(key, framed));
     }
 
@@ -1139,6 +1282,7 @@ public sealed class GameServer
         string oldScene = p.Scene;
         int oldInstance = p.Instance;
         Rooms.Remove(p.Scene, p.Instance, p.Id);
+        ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
         if (p.Instance != instance)
         {
             BumpInstance(p.Instance, -1);
@@ -1147,7 +1291,6 @@ public sealed class GameServer
         p.Scene = scene;
         p.Instance = instance;
         Rooms.Add(scene, instance, p.Id);
-        Objects.MoveController(p.Id, scene, instance);
         Log.Info($"Player {p.Id} room changed {Logger.Clean(oldScene)}/{oldInstance} -> {Logger.Clean(scene)}/{instance}.");
     }
 
@@ -1173,8 +1316,8 @@ public sealed class GameServer
             return;
         }
         Rooms.Remove(p.Scene, p.Instance, p.Id);
+        ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
         BumpInstance(p.Instance, -1);
-        Objects.RemoveController(p.Id);
         Log.Info($"Player {p.Id} \"{Logger.Clean(p.Username)}\" left ({reason}). {PlayerCount} online.");
         ServerSend.ClientDisconnect(this, p.Id);
         PublishIndexPlayerCount();

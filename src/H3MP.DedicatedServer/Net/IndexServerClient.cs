@@ -10,7 +10,6 @@ namespace H3MP.DedicatedServer.Net;
 internal sealed class IndexServerClient
 {
     private const int MaxFrameBytes = 1024 * 1024;
-    private const string H3mpVersion = "1.14.1";
     private const byte NoModlistEnforcement = 2;
 
     private enum ClientPacket
@@ -108,12 +107,12 @@ internal sealed class IndexServerClient
             _ = welcome.ReadInt();
             string minimumVersion = welcome.ReadString();
             RequireConsumed(welcome, "welcome");
-            if (!Version.TryParse(H3mpVersion, out var current) ||
+            if (!Version.TryParse(ProtocolCompatibility.TargetH3mpVersion, out var current) ||
                 !Version.TryParse(minimumVersion, out var minimum) || current < minimum)
-                throw new InvalidDataException($"Index server requires H3MP {minimumVersion} or later; this server supports {H3mpVersion}.");
+                throw new InvalidDataException($"Index server requires H3MP {minimumVersion} or later; this server supports {ProtocolCompatibility.TargetH3mpVersion}.");
 
             _log.Info($"H3MP index server: {Logger.Clean(message)} (minimum H3MP version {minimumVersion}).");
-            if (!session.TrySend(Packet.Create((int)ClientPacket.WelcomeReceived).Write(H3mpVersion).ToFramed()) ||
+            if (!session.TrySend(Packet.Create((int)ClientPacket.WelcomeReceived).Write(ProtocolCompatibility.TargetH3mpVersion).ToFramed()) ||
                 !session.TrySend(CreateListPacket()))
                 throw new IOException("Could not queue index-server registration packets.");
 

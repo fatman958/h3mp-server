@@ -1,6 +1,6 @@
 # H3MP compatibility
 
-## VIP H3MP 1.14.1
+## H3MP 1.14.1
 
 The attached package identifies itself as version `1.14.1` (author `VIP`). Its managed assembly's
 `ClientPackets` (200 entries) and `ServerPackets` (209 entries) enums were compared with
@@ -14,8 +14,25 @@ implement mod-list enforcement. Direct-IP joins bypass the index server and are 
 
 The dedicated server has not been validated with the actual game client. Initial tracked-object ID
 allocation and registration now follow the mod's wire format, but object hand-off and opaque packet
-relays remain experimental. The package README also explicitly warns that this mod build and its
-Take & Hold patches may be untested.
+relays remain experimental. The server now transfers object control when a controller leaves a room,
+routes player damage to its target and known object-damage packets to their controllers, and preserves
+the UDP transport for `trackedObjects`. These protocol paths have socket-level tests, not in-game
+verification. The package README also explicitly warns that this mod build and its Take & Hold patches
+may be untested.
+
+The server reports H3MP 1.14.1 as its protocol target at startup. H3MP does not send its client version
+in the join handshake, so the server cannot detect or reject a client with a different version.
+
+### Real-client validation checklist
+
+The emulator and self-tests do not load H3VR or other mods. Before calling a build game-compatible,
+test with two unmodified H3MP clients and record the game, H3MP, and server versions:
+
+1. Join the same scene and instance; verify both players' avatars and movement.
+2. Join after objects already exist; verify the late-join object snapshot.
+3. Use a weapon and breakable glass; verify firing, damage, and synchronized state.
+4. Change scene/instance and disconnect the object controller; verify control transfer or cleanup.
+5. Test Take & Hold and each networked mod separately; do not infer support from the matching packet IDs.
 
 For a failed attempt, run the server with `--log-level Debug`. For packet hex diagnostics, use
 `MinimumLogLevel: "Trace"` and `LogPacketPayloads: true`. Logs are written to

@@ -10,7 +10,7 @@ public sealed class ServerConfig
 {
     public int Port { get; set; } = 7863;
     public int MaxClientCount { get; set; } = 5;
-    public int TickRate { get; set; } = 20;
+    public int TickRate { get; set; } = 60;
     public string ServerName { get; set; } = "Default Server Name";
 
     // In the mod these are wristmenu toggles that only the host can change. A dedicated server

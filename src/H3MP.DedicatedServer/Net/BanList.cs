@@ -11,6 +11,7 @@ public sealed class BanList
 {
     private readonly HashSet<IPAddress> _set = new();
     private readonly string? _path;
+    public string? LoadError { get; private set; }
 
     public BanList(string? path)
     {
@@ -50,14 +51,27 @@ public sealed class BanList
 
     private void Load()
     {
-        if (_path == null || !File.Exists(_path)) return;
-        foreach (string raw in File.ReadAllLines(_path))
+        if (_path == null) return;
+        if (Directory.Exists(_path))
         {
-            string line = raw;
-            int hash = line.IndexOf('#');
-            if (hash >= 0) line = line[..hash];
-            line = line.Trim();
-            if (line.Length > 0 && IPAddress.TryParse(line, out var ip)) _set.Add(Norm(ip));
+            LoadError = "path is a directory, not a ban file";
+            return;
+        }
+        if (!File.Exists(_path)) return;
+        try
+        {
+            foreach (string raw in File.ReadAllLines(_path))
+            {
+                string line = raw;
+                int hash = line.IndexOf('#');
+                if (hash >= 0) line = line[..hash];
+                line = line.Trim();
+                if (line.Length > 0 && IPAddress.TryParse(line, out var ip)) _set.Add(Norm(ip));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LoadError = ex.Message;
         }
     }
 
