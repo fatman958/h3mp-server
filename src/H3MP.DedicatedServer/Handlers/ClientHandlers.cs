@@ -119,9 +119,28 @@ internal sealed class ClientHandlers
         if (!string.IsNullOrEmpty(joinPassword))
         {
             string presented = ReadBounded(p, 1024, "joinPassword");
-            byte[] expected = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(joinPassword));
-            byte[] actual = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(presented));
-            if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual))
+            bool valid;
+            if (s.Config.JoinChallengeEnabled)
+            {
+                if (c.JoinChallenge == null) valid = false;
+                else
+                {
+                    using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(joinPassword));
+                    byte[] expected = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(c.JoinChallenge));
+                    byte[] actual;
+                    try { actual = Convert.FromBase64String(presented); }
+                    catch (FormatException) { actual = Array.Empty<byte>(); }
+                    valid = actual.Length == expected.Length &&
+                        System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual);
+                }
+            }
+            else
+            {
+                byte[] expected = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(joinPassword));
+                byte[] actual = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(presented));
+                valid = System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual);
+            }
+            if (!valid)
             {
                 s.Log.Warn($"Client {c.Id} supplied an invalid join password.");
                 s.DisconnectAddress(c.RemoteAddress, "invalid join password");

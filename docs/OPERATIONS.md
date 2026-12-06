@@ -11,6 +11,7 @@
 | `LogRetentionDays` | `30` | delete timestamped logs older than this age; `0` disables age cleanup |
 | `LogMaxFiles` | `100` | retain at most this many timestamped log files; `0` disables count cleanup |
 | `LaserRelayEnabled` | `true` | observe H3MPV2 laser attachment updates and expose laser metrics |
+| `UdpReplayWindowSeconds` | `0` | opt-in exact-UDP-payload replay suppression window |
 | `BanFile` | `bans.txt` | one IP per line, `#` comments; rewritten by `ban`/`unban` (comments are lost on rewrite) |
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
 | `MaxConnectsPerIpPerMinute` | 30 | new connections per source IP per minute, 0 = off |

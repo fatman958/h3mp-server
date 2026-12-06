@@ -36,6 +36,8 @@ public sealed class ClientConnection
     public long ConnectedAtMs { get; }
     /// <summary>Wall-clock connect time (Unix ms); a client's clientDisconnect only counts if sent after this.</summary>
     public long OpenedAtUnixMs { get; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public string? JoinChallenge { get; internal set; }
+    internal readonly List<(string Hash, long SeenAtMs)> RecentUdpPayloads = new();
 
     // --- loop-thread-only state below ---
     public IPEndPoint? UdpEndPoint { get; internal set; }

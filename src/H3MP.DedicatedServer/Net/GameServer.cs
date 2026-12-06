@@ -573,7 +573,22 @@ public sealed class GameServer
 
         int len = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4));
         if (len <= 0 || len != data.Length - 8) { RecordUdpDrop("invalid_payload_length", ep); return; }
-        HandlePacket(conn, data.AsSpan(8, len).ToArray(), udp: true);
+        byte[] payload = data.AsSpan(8, len).ToArray();
+        if (Config.UdpReplayWindowSeconds > 0)
+        {
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload));
+            long now = NowMs;
+            conn.RecentUdpPayloads.RemoveAll(entry => now - entry.SeenAtMs > Config.UdpReplayWindowSeconds * 1000L);
+            if (conn.RecentUdpPayloads.Any(entry => entry.Hash == hash))
+            {
+                RecordUdpDrop("duplicate_replay", ep);
+                return;
+            }
+            conn.RecentUdpPayloads.Add((hash, now));
+            if (conn.RecentUdpPayloads.Count > 256)
+                conn.RecentUdpPayloads.RemoveAt(0);
+        }
+        HandlePacket(conn, payload, udp: true);
     }
 
     private void RecordUdpDrop(string reason, IPEndPoint endpoint)

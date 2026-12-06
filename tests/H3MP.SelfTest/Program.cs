@@ -347,6 +347,7 @@ try
         var passwordCfg = new ServerConfig
         {
             Port = 0, JoinPassword = "secret-key", MaxConnectionsPerIp = 0,
+            JoinChallengeEnabled = false,
             MaxConnectsPerIpPerMinute = 0, BanFile = null, HandshakeTimeoutSeconds = 2
         };
         var passwordLog = new Logger { Min = LogLevel.Debug };

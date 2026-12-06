@@ -36,6 +36,12 @@ internal static class ServerSend
             .Write(0)    // max-health entries (scene -> instance -> value); none yet
             .Write(0)    // registered custom packet IDs (mod API); none advertised
             .Write(0);   // spectator hosts; none
+        if (!string.IsNullOrEmpty(s.Config.JoinPassword) && s.Config.JoinChallengeEnabled)
+        {
+            if (to.JoinChallenge == null)
+                to.JoinChallenge = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            p.Write(to.JoinChallenge);
+        }
         To(to, p);
     }
 

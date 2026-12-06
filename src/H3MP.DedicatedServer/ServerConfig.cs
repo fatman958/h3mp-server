@@ -66,6 +66,10 @@ public sealed class ServerConfig
     public string? IndexServerPassword { get; set; }
     /// <summary>Optional password required by direct-IP game clients in welcomeReceived. Leave empty to preserve vanilla compatibility.</summary>
     public string? JoinPassword { get; set; }
+    /// <summary>Require H3MPV2 clients to prove JoinPassword with a per-connection challenge.</summary>
+    public bool JoinChallengeEnabled { get; set; } = true;
+    /// <summary>Reject exact repeated UDP payloads seen within this many seconds; 0 disables replay screening.</summary>
+    public int UdpReplayWindowSeconds { get; set; }
     /// <summary>Use TLS when connecting to the H3MP index server.</summary>
     public bool IndexServerTlsEnabled { get; set; } = true;
     /// <summary>Optional TLS certificate hostname override for the index server.</summary>
@@ -103,6 +107,7 @@ public sealed class ServerConfig
         if (string.IsNullOrWhiteSpace(MinimumLogLevel)) MinimumLogLevel = "Trace";
         LogRetentionDays = Math.Max(0, LogRetentionDays);
         LogMaxFiles = Math.Max(0, LogMaxFiles);
+        UdpReplayWindowSeconds = Math.Max(0, UdpReplayWindowSeconds);
         Port = Math.Clamp(Port, 0, 65535);
         MaxClientCount = Math.Clamp(MaxClientCount, 1, 1024);
         TickRate = Math.Clamp(TickRate, 1, 255);          // sent to clients as a single byte
