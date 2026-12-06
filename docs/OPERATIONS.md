@@ -5,8 +5,8 @@
 |---|---|---|
 | `ListenAddress` | `0.0.0.0` | `::` = dual-stack IPv6 + IPv4 on one port (needs IPv6 enabled on the host) |
 | `TickRate` | 60 | server update/UDP pose-relay frequency in Hz; higher rates increase network traffic |
-| `LogFile` | `logs/h3mp-server.log` | also log to this file (dated lines, rotates to `FILE.1` at 10 MB); set `null` to disable |
-| `MinimumLogLevel` | `Info` | `Trace`, `Debug`, `Info`, `Warn`, or `Error` |
+| `LogFile` | `logs/h3mp-server.log` | base path; each process start creates a unique date-and-time-stamped file beside it, with a `.1` backup after 10 MB; set `null` to disable |
+| `MinimumLogLevel` | `Trace` | `Trace`, `Debug`, `Info`, `Warn`, or `Error`; `Trace` captures all diagnostic levels and packet metadata |
 | `LogPacketPayloads` | `false` | at `Trace`, include up to 48 bytes of packet-body hex (can expose gameplay data) |
 | `BanFile` | `bans.txt` | one IP per line, `#` comments; rewritten by `ban`/`unban` (comments are lost on rewrite) |
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
@@ -18,6 +18,10 @@
 | `IndexServerAddress` | `h3mp.tommysoucy.vip` | H3MP index-server hostname or IP |
 | `IndexServerPort` | 7862 | H3MP index-server TCP port |
 | `IndexServerPassword` | empty | optional password for browser joins |
+| `JoinPassword` | empty | optional direct-IP join password; compatible clients append it to `welcomeReceived` |
+| `IndexServerTlsEnabled` | `true` | use TLS 1.2/1.3 with certificate validation for index-server connections |
+| `IndexServerTlsName` | empty | optional TLS certificate hostname override |
+| `IndexServerAllowPlaintext` | `false` | explicit legacy-only escape hatch for non-TLS index servers |
 | `PassthroughRelay` | `false` | enable experimental raw relays for unimplemented gameplay packets; see [PASSTHROUGH.md](PASSTHROUGH.md) |
 | `MetricsPort` | 0 | optional HTTP port for `/metrics` and `/healthz`; 0 = disabled |
 
@@ -35,14 +39,17 @@ backpressure while processing incoming TCP packets.
 
 ## Diagnostics
 
-Logs are written to the console and `logs/h3mp-server.log` by default. To capture detailed connection
-and packet metadata, start with `--log-level Debug` (or `-v`). For truncated packet hex and trace-level
-events, set `MinimumLogLevel` to `Trace` and `LogPacketPayloads` to `true`. Packet payloads may contain
-gameplay state; only enable payload logging for troubleshooting and share logs intentionally.
+Logs are written to the console and to a unique file such as
+`logs/h3mp-server-2026-12-06_00-07-39-499.log` by default. Every process start creates a new file;
+if a start collides within the same millisecond, a numeric suffix is added. The active file rotates
+to its own `.1` backup after 10 MB. Set `MinimumLogLevel` to a higher level to reduce logging.
+Packet metadata is included at `Trace`; truncated packet-body hex remains opt-in with
+`LogPacketPayloads: true`. Packet payloads may contain gameplay state; only enable payload logging
+for troubleshooting and share logs intentionally.
 
 The logs include connection attempts/rejections, assigned player slots, room transitions, TCP and UDP
 packet direction/ID/name/size, sync requests and completions, malformed UDP counters, and disconnect
-reasons. Empty UDP batch keepalives are omitted to avoid flooding Debug logs. `MetricsPort` also exposes
+reasons. Empty UDP batch keepalives are omitted to avoid flooding logs. `MetricsPort` also exposes
 rejected UDP datagram counters and pending object-sync waiters. Send the log covering the failed attempt along with the exact server
 startup arguments/config (remove public IPs if desired).
 

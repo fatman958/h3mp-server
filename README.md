@@ -28,11 +28,11 @@ Clients connect with the mod's normal "join" using the server's IP and port.
 `Ctrl+C` / `SIGTERM` shuts down gracefully (clients are told the server closed).
 
 Options: `--config <file>` `--port` `--max-clients` `--tick-rate` `--name` `--metrics-port`
-`--log-file` `--log-level` (`Trace|Debug|Info|Warn|Error`) `-v` (Debug).
+`--log-file` `--log-level` (`Trace|Debug|Info|Warn|Error`) `-v` (at least Debug; does not lower Trace).
 The default server tick rate is 60 Hz to reduce pose-relay latency; lower it with `--tick-rate` if
 bandwidth is constrained.
-Detailed logs go to `logs/h3mp-server.log` by default. For packet hex, set `MinimumLogLevel` to `Trace`
-and `LogPacketPayloads` to `true` in config.
+Detailed Trace logs and packet metadata go to a new date-and-time-stamped file under `logs/` on each
+start. Packet-body hex remains opt-in: set `LogPacketPayloads` to `true` in config only when needed.
 The mod's own `Config.json` works as a config file; unknown keys are ignored. Extra keys:
 `ColorByIFF`, `NameplateMode`, `RadarMode`, `RadarColor` (host-only toggles in the mod, static here),
 `HandshakeTimeoutSeconds`, `MaxPacketBytes`.
@@ -63,6 +63,12 @@ default; `--duration-seconds N` stops them after N seconds. This does not emulat
 rendering, physics, or valid game-object serialization. To see the avatars in-game, use the same
 `--scene` and `--instance` as the H3VR client; see
 [tools/H3MP.ClientEmulator/README.md](tools/H3MP.ClientEmulator/README.md).
+
+## Laser/light attachments
+
+The experimental [H3MP Laser Sync client plugin](src/H3MP.LaserSync/README.md) synchronizes
+vanilla laser/light attachment settings. It requires installation on each participating client
+and the server's experimental `PassthroughRelay`; it has not yet been tested in-game.
 
 ## What works today
 

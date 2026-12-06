@@ -102,6 +102,28 @@ if (Environment.GetEnvironmentVariable("TICK_RATE") is { } tickRateEnvironment)
 }
 if (Environment.GetEnvironmentVariable("SERVER_PASSWORD") is { } serverPassword)
     config.IndexServerPassword = serverPassword;
+if (Environment.GetEnvironmentVariable("JOIN_PASSWORD") is { } joinPassword)
+    config.JoinPassword = joinPassword;
+if (Environment.GetEnvironmentVariable("INDEX_SERVER_TLS_ENABLED") is { } tlsEnabled)
+{
+    if (!bool.TryParse(tlsEnabled, out bool enabled))
+    {
+        Console.Error.WriteLine("INDEX_SERVER_TLS_ENABLED must be true or false.");
+        return 2;
+    }
+    config.IndexServerTlsEnabled = enabled;
+}
+if (Environment.GetEnvironmentVariable("INDEX_SERVER_TLS_NAME") is { } tlsName)
+    config.IndexServerTlsName = tlsName;
+if (Environment.GetEnvironmentVariable("INDEX_SERVER_ALLOW_PLAINTEXT") is { } allowPlaintext)
+{
+    if (!bool.TryParse(allowPlaintext, out bool enabled))
+    {
+        Console.Error.WriteLine("INDEX_SERVER_ALLOW_PLAINTEXT must be true or false.");
+        return 2;
+    }
+    config.IndexServerAllowPlaintext = enabled;
+}
 if (port != null) config.Port = port.Value;
 if (maxClients != null) config.MaxClientCount = maxClients.Value;
 if (tickRate != null) config.TickRate = tickRate.Value;
@@ -117,7 +139,8 @@ if (!Enum.TryParse(config.MinimumLogLevel, true, out LogLevel minimumLogLevel) |
     return 2;
 }
 log.Min = minimumLogLevel;
-if (args.Contains("-v") || args.Contains("--verbose")) log.Min = LogLevel.Debug;
+if ((args.Contains("-v") || args.Contains("--verbose")) && log.Min > LogLevel.Debug)
+    log.Min = LogLevel.Debug;
 if (!string.IsNullOrWhiteSpace(config.LogFile))
 {
     try { log.OpenFile(config.LogFile); }

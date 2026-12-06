@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using H3MP.DedicatedServer;
 using H3MP.DedicatedServer.Net;
 using H3MP.DedicatedServer.Protocol;
+using H3MP.LaserSync;
 using H3MP.SelfTest;
 
 // End-to-end self test: starts the real server on loopback and drives it with hand-written clients
@@ -29,14 +30,17 @@ static Task<T> OnLoop<T>(GameServer s, Func<T> f)
 }
 
 static async Task<(TestClient c, List<(ServerPackets id, R r)> got)> Join(
-    int port, string name, string scene, int instance = 0, int iff = 0, int color = 0, Action<R>? onWelcome = null)
+    int port, string name, string scene, int instance = 0, int iff = 0, int color = 0,
+    Action<R>? onWelcome = null, string? joinPassword = null)
 {
     var c = await TestClient.ConnectAsync(port);
     var w = await c.ExpectTcp(ServerPackets.welcome);
     var copy = new R(w.Bytes);
     w.S(); c.Id = w.I();
     onWelcome?.Invoke(copy);
-    await c.SendTcp(new W(ClientPackets.welcomeReceived).I(c.Id).S(name).S(scene).I(instance).I(iff).I(color).Framed());
+    var welcome = new W(ClientPackets.welcomeReceived).I(c.Id).S(name).S(scene).I(instance).I(iff).I(color);
+    if (joinPassword != null) welcome.S(joinPassword);
+    await c.SendTcp(welcome.Framed());
     c.UdpHello();
     var got = new List<(ServerPackets, R)>();
     while (true)
@@ -68,6 +72,27 @@ static async Task<(int id, R body)> ReadRawTcpPacket(NetworkStream stream)
 
 try
 {
+    Section("Laser attachment state");
+    {
+        var state = Enumerable.Repeat((byte)0x7f, LaserState.Offset + LaserState.Size).ToArray();
+        Check(LaserState.Write(state, 2, 3, 400) &&
+              state.Take(LaserState.Offset).All(b => b == 0x7f) &&
+              LaserState.TryRead(state, out int setting, out int color, out int zero) &&
+              setting == 2 && color == 3 && zero == 400,
+              "laser state round-trips without changing H3MP attachment fields");
+        Check(!LaserState.Write(state, 2, 3, 400) && LaserState.Write(state, 0, 3, 400),
+              "laser updates are marked changed only when their state changes");
+        Check(!LaserState.TryRead(new byte[LaserState.Offset], out _, out _, out _),
+              "stock H3MP attachment data has no laser extension");
+        state[LaserState.Offset + 3] = 2;
+        Check(!LaserState.TryRead(state, out _, out _, out _),
+              "unknown laser state versions are ignored");
+        Check(LaserState.ValidIndex(0, 0) && LaserState.ValidIndex(2, 3) &&
+              !LaserState.ValidIndex(-1, 3) && !LaserState.ValidIndex(3, 3) &&
+              !LaserState.ValidIndex(1, 0),
+              "laser indices reject negative and out-of-range values");
+    }
+
     // ------------------------------------------------------------------------------------------
     Section("Packet encoding (server Packet vs. independent raw encoding)");
     {
@@ -104,9 +129,22 @@ try
 
         var normalized = new ServerConfig { ServerName = null!, MinimumLogLevel = null!, NameplateMode = 7, RadarMode = -1 };
         normalized.Normalize();
-        Check(normalized.ServerName == "Default Server Name" && normalized.MinimumLogLevel == "Info" &&
+        Check(normalized.ServerName == "Default Server Name" && normalized.MinimumLogLevel == "Trace" &&
               normalized.NameplateMode == 2 && normalized.RadarMode == 0,
               "nullable and out-of-range configuration values normalize safely");
+        var hardened = new ServerConfig();
+        Check(hardened.IndexServerTlsEnabled && !hardened.IndexServerAllowPlaintext,
+              "index-server defaults require TLS and reject plaintext legacy connections");
+        Check(new ServerConfig().MinimumLogLevel == "Trace" &&
+              new Logger().Min == LogLevel.Trace &&
+              !new ServerConfig().LogPacketPayloads,
+              "all diagnostic levels and packet metadata are enabled by default without packet-body hex");
+        var filteredLines = new List<string>();
+        var filteredLog = new Logger { Min = LogLevel.Warn, Sink = filteredLines.Add };
+        filteredLog.Trace("trace"); filteredLog.Debug("debug"); filteredLog.Info("info");
+        filteredLog.Warn("warn"); filteredLog.Error("error");
+        Check(filteredLines.Count == 2 && filteredLines[0].Contains("warn") && filteredLines[1].Contains("error"),
+              "configured minimum log level continues to filter lower-severity entries");
         Check(new ServerConfig().TickRate == 60, "default server tick rate is 60 Hz for smoother pose relays");
 
         string directoryAsBanFile = Path.Combine(Path.GetTempPath(), $"h3mp-ban-dir-{Guid.NewGuid():N}");
@@ -147,7 +185,9 @@ try
             IndexServerEnabled = true,
             IndexServerAddress = "127.0.0.1",
             IndexServerPort = indexPort,
-            IndexServerPassword = "vr-server-key"
+            IndexServerPassword = "vr-server-key",
+            IndexServerTlsEnabled = false,
+            IndexServerAllowPlaintext = true
         };
         var indexGame = new GameServer(indexCfg, new Logger { Min = LogLevel.Error });
         indexGame.Start();
@@ -301,6 +341,35 @@ try
     var server = new GameServer(cfg, log);
     server.Start();
     int port = server.Port;
+
+    Section("Join password");
+    {
+        var passwordCfg = new ServerConfig
+        {
+            Port = 0, JoinPassword = "secret-key", MaxConnectionsPerIp = 0,
+            MaxConnectsPerIpPerMinute = 0, BanFile = null, HandshakeTimeoutSeconds = 2
+        };
+        var passwordLog = new Logger { Min = LogLevel.Debug };
+        var passwordServer = new GameServer(passwordCfg, passwordLog);
+        passwordServer.Start();
+        var bad = await TestClient.ConnectAsync(passwordServer.Port);
+        var badWelcome = await bad.ExpectTcp(ServerPackets.welcome);
+        var badWelcomeReader = new R(badWelcome.Bytes);
+        badWelcomeReader.S();
+        bad.Id = badWelcomeReader.I();
+        await bad.SendTcp(new W(ClientPackets.welcomeReceived).I(bad.Id).S("bad").S("Sandbox").I(0).I(0).I(0).S("wrong-key").Framed());
+        var badPacket = await TestClient.Next(bad.Tcp, 500);
+        Check(badPacket == null || badPacket.Value.id != (int)ServerPackets.connectionComplete,
+              "direct join rejects an incorrect join password");
+        bad.Dispose();
+
+        var (good, goodGot) = await Join(passwordServer.Port, "good", "Sandbox", joinPassword: "secret-key");
+        Check(goodGot.Any(x => x.id == ServerPackets.connectionComplete),
+              "direct join accepts the configured join password");
+        good.Dispose();
+        await passwordServer.StopAsync();
+        passwordLog.Dispose();
+    }
 
     // ------------------------------------------------------------------------------------------
     Section("Handshake: first player");
@@ -547,6 +616,23 @@ try
               passthroughCounts.GetValueOrDefault((int)ClientPackets.sosigPickupItem) == 1 &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1,
               "diagnostics count experimental packet relays by client packet ID");
+
+        var laserState = new byte[LaserState.Offset + LaserState.Size];
+        LaserState.Write(laserState, 2, 1, 4);
+        var laserUpdate = new W(ClientPackets.trackedObjects).Raw(new byte[] { 2 }).I(trackedId)
+            .B(true).V(1, 2, 3).Q(0, 0, 0, 1).I(laserState.Length).Raw(laserState).B(false);
+        A.SendUdpBatched(laserUpdate.Framed());
+        var laserUdp = await TestClient.Next(B.Udp, 500);
+        Check(laserUdp is { id: (int)ServerPackets.trackedObjects } &&
+              laserUdp.Value.body.SequenceEqual(laserUpdate.Payload()[4..]),
+              "laser attachment state survives a real tracked-item UDP relay");
+
+        var laserFinal = new W(ClientPackets.objectUpdate).Raw(new byte[] { 3 }).I(trackedId)
+            .B(true).V(1, 2, 3).Q(0, 0, 0, 1).I(laserState.Length).Raw(laserState).B(false);
+        await A.SendTcp(laserFinal.Framed());
+        var laserTcp = await B.ExpectTcp(ServerPackets.objectUpdate);
+        Check(laserTcp.Bytes.SequenceEqual(laserFinal.Payload()[4..]),
+              "final laser attachment state survives H3MP's reliable TCP update");
     }
 
     Section("TCP framing robustness");
@@ -803,18 +889,43 @@ try
         string logPath = Path.Combine(logDir, "sub", "server.log");
         var fileLog = new Logger { Sink = _ => { }, Min = LogLevel.Trace };
         fileLog.OpenFile(logPath);
+        string firstRunLog = fileLog.FilePath!;
         fileLog.Info("hello file");
+        fileLog.Trace("trace file");
         fileLog.Packet("in", 1, "welcomeReceived", 3, "TCP", 3,
                        new byte[] { 1, 2, 3 }, includePayload: true);
         string logText;
-        using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var fs = new FileStream(firstRunLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         using (var sr = new StreamReader(fs)) logText = sr.ReadToEnd();
         Check(logText.Contains("hello file") && logText.Contains("[INFO ]") && System.Text.RegularExpressions.Regex.IsMatch(logText, @"^\d{4}-\d{2}-\d{2} "),
-              "log lines are written to the file (created with its directory) and carry a date");
+              "log lines are written to the date-stamped file (creating its directory)");
+        Check(Path.GetFileName(firstRunLog).StartsWith("server-", StringComparison.Ordinal) &&
+              System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(firstRunLog), @"^server-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}\.log$") &&
+              logText.Contains("trace file"),
+              "each log run has a date-and-time filename and captures Trace entries");
         Check(logText.Contains("packet in TCP client=3 id=1 name=welcomeReceived bytes=3") &&
               logText.Contains("hex=010203"),
               "trace packet logs include direction, transport, identity, size, and optional hex");
         fileLog.Dispose();
+
+        var secondRunLog = new Logger { Sink = _ => { }, Min = LogLevel.Trace };
+        secondRunLog.OpenFile(logPath);
+        secondRunLog.Info("second run");
+        string secondPath = secondRunLog.FilePath!;
+        secondRunLog.Dispose();
+        Check(firstRunLog != secondPath && File.ReadAllText(firstRunLog).Contains("hello file") &&
+              File.ReadAllText(secondPath).Contains("second run"),
+              "reopening the same base path creates a separate file without overwriting the previous run");
+
+        string rotationBase = Path.Combine(logDir, "rotation.log");
+        var rotationLog = new Logger { Sink = _ => { }, Min = LogLevel.Trace };
+        rotationLog.OpenFile(rotationBase);
+        string rotationPath = rotationLog.FilePath!;
+        rotationLog.Info(new string('x', 10 * 1024 * 1024));
+        Check(File.Exists(rotationPath) && File.Exists(rotationPath + ".1") &&
+              new FileInfo(rotationPath + ".1").Length > 10 * 1024 * 1024,
+              "a run exceeding 10 MB rotates to its own backup without affecting other runs");
+        rotationLog.Dispose();
 
         string banPath = Path.Combine(logDir, "bans.txt");
         File.WriteAllText(banPath, "# comment\n10.1.2.3\n::ffff:10.9.9.9  # mapped form\nnot-an-ip\n");

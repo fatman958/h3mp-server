@@ -1,10 +1,12 @@
+using System.Globalization;
+
 namespace H3MP.DedicatedServer;
 
 public enum LogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4 }
 
 public sealed class Logger : IDisposable
 {
-    public LogLevel Min { get; set; } = LogLevel.Info;
+    public LogLevel Min { get; set; } = LogLevel.Trace;
     private readonly object _gate = new();
     public Action<string>? Sink { get; set; }   // tests can capture output
 
@@ -12,24 +14,48 @@ public sealed class Logger : IDisposable
     private StreamWriter? _file;
     private string? _filePath;
     private long _fileBytes;
+    public string? FilePath { get; private set; }
 
-    /// <summary>Also append every log line (with date) to <paramref name="path"/>. Keeps one backup (path + ".1").</summary>
+    /// <summary>Open a unique date-and-time-stamped log file based on <paramref name="path"/>.</summary>
     public void OpenFile(string path)
     {
-        string? dir = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         lock (_gate)
         {
-            _filePath = path;
-            OpenWriter();
-            Console.WriteLine($"Logging to {Path.GetFullPath(path)} (rotates at 10 MB).");
+            _file?.Dispose();
+            _file = null;
+            _filePath = FilePath = null;
+            string fullPath = Path.GetFullPath(path);
+            string? dir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            string stem = Path.GetFileNameWithoutExtension(fullPath);
+            string extension = Path.GetExtension(fullPath);
+            string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
+            for (int collision = 0; ; collision++)
+            {
+                string suffix = collision == 0 ? "" : $"-{collision:D3}";
+                string candidate = Path.Combine(dir ?? "", $"{stem}-{timestamp}{suffix}{extension}");
+                try
+                {
+                    var fs = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+                    _filePath = FilePath = candidate;
+                    _fileBytes = 0;
+                    _file = new StreamWriter(fs) { AutoFlush = true };
+                    Console.WriteLine($"Logging to {candidate} (rotates at 10 MB per run).");
+                    return;
+                }
+                catch (IOException) when (File.Exists(candidate))
+                {
+                    // A fast restart can reuse the timestamp; keep both runs instead of appending.
+                }
+            }
         }
     }
 
     private void OpenWriter()
     {
         _file?.Dispose();
-        var fs = new FileStream(_filePath!, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        var fs = new FileStream(_filePath!, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
         _fileBytes = fs.Length;
         _file = new StreamWriter(fs) { AutoFlush = true };
     }
@@ -41,7 +67,7 @@ public sealed class Logger : IDisposable
         {
             string line = $"{now:yyyy-MM-dd HH:mm:ss.fff} [{lvl.ToString().ToUpperInvariant(),-5}] {m}";
             _file.WriteLine(line);
-            _fileBytes += line.Length + 1;
+            _fileBytes = _file.BaseStream.Length;
             if (_fileBytes > MaxFileBytes)
             {
                 _file.Dispose();

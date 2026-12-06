@@ -27,10 +27,10 @@ public sealed class ServerConfig
     /// IPv6 and IPv4 clients on the same port (needs IPv6 enabled on the host).
     /// </summary>
     public string ListenAddress { get; set; } = "0.0.0.0";
-    /// <summary>Also write the log to this file (rotated to FILE.1 at 10 MB). Empty/null = console only.</summary>
+    /// <summary>Base path for a unique date-and-time-stamped log file per process run; empty/null = console only.</summary>
     public string? LogFile { get; set; } = "logs/h3mp-server.log";
-    /// <summary>Minimum log level: Trace, Debug, Info, Warn, or Error.</summary>
-    public string MinimumLogLevel { get; set; } = "Info";
+    /// <summary>Minimum log level: Trace, Debug, Info, Warn, or Error. Trace captures all diagnostics.</summary>
+    public string MinimumLogLevel { get; set; } = "Trace";
     /// <summary>Include truncated packet-body hex in Trace packet logs. Can expose gameplay data.</summary>
     public bool LogPacketPayloads { get; set; }
     /// <summary>One IP per line ('#' comments allowed). Loaded at start, rewritten by the ban/unban commands. Empty = not persisted.</summary>
@@ -58,6 +58,14 @@ public sealed class ServerConfig
     public int IndexServerPort { get; set; } = 7862;
     /// <summary>Optional password used to protect joins through the H3MP server browser.</summary>
     public string? IndexServerPassword { get; set; }
+    /// <summary>Optional password required by direct-IP game clients in welcomeReceived. Leave empty to preserve vanilla compatibility.</summary>
+    public string? JoinPassword { get; set; }
+    /// <summary>Use TLS when connecting to the H3MP index server.</summary>
+    public bool IndexServerTlsEnabled { get; set; } = true;
+    /// <summary>Optional TLS certificate hostname override for the index server.</summary>
+    public string? IndexServerTlsName { get; set; }
+    /// <summary>Only for legacy index servers that do not support TLS. Never enable in public deployments.</summary>
+    public bool IndexServerAllowPlaintext { get; set; }
 
     /// <summary>
     /// EXPERIMENTAL stopgap. Unhandled client packets are forwarded unparsed to other players in the
@@ -86,7 +94,7 @@ public sealed class ServerConfig
     public void Normalize()
     {
         if (string.IsNullOrWhiteSpace(ServerName)) ServerName = "Default Server Name";
-        if (string.IsNullOrWhiteSpace(MinimumLogLevel)) MinimumLogLevel = "Info";
+        if (string.IsNullOrWhiteSpace(MinimumLogLevel)) MinimumLogLevel = "Trace";
         Port = Math.Clamp(Port, 0, 65535);
         MaxClientCount = Math.Clamp(MaxClientCount, 1, 1024);
         TickRate = Math.Clamp(TickRate, 1, 255);          // sent to clients as a single byte

@@ -167,7 +167,7 @@ public sealed class GameServer
         Log.Info($"\"{Logger.Clean(Config.ServerName)}\" listening on port {Port} (TCP+UDP), " +
                  $"max {Config.MaxClientCount} players, tick rate {Config.TickRate}.");
         Log.Info($"Diagnostics: level={Logger.Clean(Config.MinimumLogLevel, 16)}, " +
-                 $"file={(string.IsNullOrWhiteSpace(Config.LogFile) ? "disabled" : Path.GetFullPath(Config.LogFile))}, " +
+                 $"file={(Log.FilePath == null ? "disabled" : Path.GetFullPath(Log.FilePath))}, " +
                  $"packetPayloads={(Config.LogPacketPayloads ? "enabled" : "disabled")}.");
         Log.Info($"Protocol target: H3MP {ProtocolCompatibility.TargetH3mpVersion} " +
                  $"({Enum.GetValues<ClientPackets>().Length} client and {Enum.GetValues<ServerPackets>().Length} server packet IDs; client version is not negotiated).");

@@ -34,6 +34,6 @@ test with two unmodified H3MP clients and record the game, H3MP, and server vers
 4. Change scene/instance and disconnect the object controller; verify control transfer or cleanup.
 5. Test Take & Hold and each networked mod separately; do not infer support from the matching packet IDs.
 
-For a failed attempt, run the server with `--log-level Debug`. For packet hex diagnostics, use
-`MinimumLogLevel: "Trace"` and `LogPacketPayloads: true`. Logs are written to
-`logs/h3mp-server.log` by default; see [OPERATIONS.md](OPERATIONS.md).
+For a failed attempt, use the default `Trace` level, which records packet metadata. For packet hex
+diagnostics, set `LogPacketPayloads: true`. Each server start writes a separate timestamped file
+under `logs/` by default; see [OPERATIONS.md](OPERATIONS.md).

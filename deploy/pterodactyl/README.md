@@ -2,9 +2,9 @@
 
 Import [`egg-h3mp-dedicated.json`](./egg-h3mp-dedicated.json) in the Pterodactyl panel under
 **Nests → Import Egg**. Create a server using the imported egg and its default Pterodactyl Debian
-image. **Server source ZIP URL** defaults to the current public `master` branch archive:
-`https://github.com/fatman958/h3mp-server/archive/refs/heads/master.zip`. The installer downloads
-that archive directly. The ZIP must contain
+image. **Server source ZIP URL** defaults to the pinned commit archive
+`https://github.com/fatman958/h3mp-server/archive/5d6ec2c47b066d8ea41b07ba704799cab8625fe9.zip`.
+The installer refuses mutable branch URLs and requires the exact archive SHA-256. The ZIP must contain
 `src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj`; the installer builds a self-contained Linux
 binary with the .NET 8 SDK. The install node needs outbound access to NuGet.org for runtime packs.
 To pin the server to a release rather than always using the latest `master` commit, edit the source
@@ -20,10 +20,21 @@ Pterodactyl/Wings and in the host firewall. H3MP clients use both transports on 
 The default server port is `7863`; the egg uses the allocated `SERVER_PORT`.
 
 The server reads `Config.json` from its server directory when present. Logs and `bans.txt` are
-written under the server directory (`logs/h3mp-server.log` by default), so they remain in the
-Pterodactyl server files. Configure settings in the Panel's file manager or upload a `Config.json`.
+written under the server directory (`logs/h3mp-server-<date-and-time>.log` by default), so separate
+server starts retain separate logs in the Pterodactyl files. The egg defaults to `Trace` logging
+and packet metadata; packet-body hex remains disabled unless `LogPacketPayloads` is enabled in
+`Config.json`. Configure settings in the Panel's file manager or upload a `Config.json`.
 The egg disables the stdin admin console; use the panel to stop/restart the server and edit
 `bans.txt` for persistent bans.
+
+The installer requires `SOURCE_SHA256` and rejects mutable branch URLs. Use a commit-SHA or release-tag
+archive and verify its downloaded ZIP checksum before installing.
+
+Set **Join password** only for deployments whose client supports the password-aware
+`welcomeReceived` handshake. The server will reject joins that omit or mismatch the configured
+password. Leave it blank only for compatibility with the unmodified vanilla H3MP client.
+Index-server connections use TLS by default; only set **Allow legacy plaintext index connection**
+to `true` for an explicitly known legacy server.
 
 The startup server-name variable accepts letters, numbers, underscores, periods, and hyphens (no
 spaces), because Pterodactyl's startup command is shell-split.
