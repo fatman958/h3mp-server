@@ -115,6 +115,7 @@ namespace H3MP.Networking
         
         public static void WelcomeReceived()
         {
+            UdpSessionCrypto tcpCrypto = null;
             using(Packet packet = new Packet((int)ClientPackets.welcomeReceived))
             {
                 packet.Write(Client.singleton.ID);
@@ -140,8 +141,9 @@ namespace H3MP.Networking
                                     System.Text.Encoding.UTF8.GetBytes(Mod.JoinChallenge));
                                 packet.Write(Convert.ToBase64String(proof));
                             }
-                            Mod.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge);
-                            packet.Write(UdpSessionCrypto.Capability);
+                            Mod.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge, "UDP");
+                            tcpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge, "TCP");
+                            packet.Write(UdpSessionCrypto.SecureCapability);
                         }
                         else
                         {
@@ -150,7 +152,11 @@ namespace H3MP.Networking
                     }
                 }
 
-                SendTCPData(packet);
+                lock (Client.singleton.tcp.sendLock)
+                {
+                    SendTCPData(packet);
+                    Mod.TcpCrypto = tcpCrypto;
+                }
             }
         }
 

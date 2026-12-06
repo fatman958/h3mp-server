@@ -30,6 +30,7 @@ internal sealed class H3mpClientEmulator
     private StandingPose _pose;
     private int _clientId;
     private UdpSessionCrypto? _udpCrypto;
+    private UdpSessionCrypto? _tcpCrypto;
     private int _tickRate = 20;
     private int _syncRequestsReceived;
     private int _peerNotificationsReceived;
@@ -176,6 +177,7 @@ internal sealed class H3mpClientEmulator
 
         if (!string.IsNullOrEmpty(_options.JoinPassword))
         {
+            UdpSessionCrypto? negotiatedTcpCrypto = null;
             var response = new PacketWriter((int)ClientPacket.WelcomeReceived)
                 .Write(_clientId).Write(_options.Name).Write(_options.Scene)
                 .Write(_options.Instance).Write(_options.Iff).Write(_options.Color);
@@ -185,10 +187,12 @@ internal sealed class H3mpClientEmulator
                     System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
             if (!string.IsNullOrEmpty(joinChallenge))
             {
-                _udpCrypto = UdpSessionCrypto.Derive(_options.JoinPassword, joinChallenge);
-                response.Write(UdpSessionCrypto.Capability);
+                _udpCrypto = UdpSessionCrypto.Derive(_options.JoinPassword, joinChallenge, "UDP");
+                negotiatedTcpCrypto = UdpSessionCrypto.Derive(_options.JoinPassword, joinChallenge, "TCP");
+                response.Write(UdpSessionCrypto.SecureCapability);
             }
             await SendTcpAsync(stream, response.ToFramed(), cancellationToken);
+            _tcpCrypto = negotiatedTcpCrypto;
         }
         else
         {
@@ -515,15 +519,22 @@ internal sealed class H3mpClientEmulator
         throw new IOException($"Could not connect to {host}:{port}.", lastError);
     }
 
-    private static async Task<byte[]> ReadFrameAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private async Task<byte[]> ReadFrameAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         byte[] size = new byte[4];
         await ReadExactlyAsync(stream, size, cancellationToken);
         int length = BitConverter.ToInt32(size);
-        if (length is < 4 or > MaxFrameBytes)
+        if (length is < 4 or > MaxFrameBytes + UdpSessionCrypto.MaxOverhead)
             throw new InvalidDataException($"Invalid TCP frame length {length}.");
         byte[] payload = new byte[length];
         await ReadExactlyAsync(stream, payload, cancellationToken);
+        if (_tcpCrypto != null)
+        {
+            if (_tcpCrypto.TryDecryptServerRecord(_clientId, payload, out byte[] plaintext) !=
+                UdpDecryptStatus.Success)
+                throw new InvalidDataException("Received an unauthenticated or replayed server TCP record.");
+            payload = plaintext;
+        }
         return payload;
     }
 
@@ -541,11 +552,22 @@ internal sealed class H3mpClientEmulator
         }
     }
 
-    private static async Task SendTcpAsync(
+    private async Task SendTcpAsync(
         NetworkStream stream,
         byte[] packet,
         CancellationToken cancellationToken)
     {
+        if (_tcpCrypto != null)
+        {
+            if (packet.Length < sizeof(int) * 2 ||
+                BitConverter.ToInt32(packet, 0) != packet.Length - sizeof(int))
+                throw new InvalidDataException("Attempted to send a malformed TCP frame.");
+            byte[] plaintext = packet[sizeof(int)..];
+            byte[] record = _tcpCrypto.EncryptClientRecord(_clientId, plaintext);
+            packet = new byte[sizeof(int) + record.Length];
+            BinaryPrimitives.WriteInt32LittleEndian(packet, record.Length);
+            record.CopyTo(packet, sizeof(int));
+        }
         await stream.WriteAsync(packet, cancellationToken);
         await stream.FlushAsync(cancellationToken);
     }

@@ -113,6 +113,15 @@ if (Environment.GetEnvironmentVariable("UDP_ENCRYPTION_REQUIRED") is { } udpEncr
     }
     config.UdpEncryptionRequired = required;
 }
+if (Environment.GetEnvironmentVariable("TCP_ENCRYPTION_REQUIRED") is { } tcpEncryptionRequired)
+{
+    if (!bool.TryParse(tcpEncryptionRequired, out bool required))
+    {
+        Console.Error.WriteLine("TCP_ENCRYPTION_REQUIRED must be true or false.");
+        return 2;
+    }
+    config.TcpEncryptionRequired = required;
+}
 if (Environment.GetEnvironmentVariable("INDEX_SERVER_TLS_ENABLED") is { } tlsEnabled)
 {
     if (!bool.TryParse(tlsEnabled, out bool enabled))

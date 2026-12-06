@@ -7,7 +7,7 @@
   "exported_at": "2026-12-06T14:35:06+00:00",
   "name": "H3MP Dedicated Server",
   "author": "maintainer@h3mp-server.invalid",
-  "description": "Standalone .NET 8 dedicated server for H3MP. Secure UDP is required by default; configure a high-entropy join password. Allocate the game port for both TCP and UDP.",
+  "description": "Standalone .NET 8 dedicated server for H3MP. Secure TCP and UDP are required by default; configure a high-entropy join password. Allocate the game port for both TCP and UDP.",
   "features": null,
   "docker_images": {
     "Pterodactyl Debian (self-contained .NET 8)": "ghcr.io/pterodactyl/yolks:debian"
@@ -40,7 +40,7 @@
     },
     {
       "name": "Join password",
-      "description": "Required when secure UDP is enabled (default). Use a high-entropy secret of at least 16 UTF-8 bytes and set it in every H3MPV2 client. Leave blank only for explicit legacy mode.",
+      "description": "Required when secure TCP or UDP is enabled (default). Use a high-entropy secret of at least 16 UTF-8 bytes and set it in every H3MPV2 client. Leave blank only for explicit legacy mode.",
       "env_variable": "JOIN_PASSWORD",
       "default_value": "",
       "user_viewable": true,
@@ -52,6 +52,16 @@
       "name": "Require secure UDP",
       "description": "Require negotiated authenticated and encrypted UDP. Disable only to allow insecure legacy clients.",
       "env_variable": "UDP_ENCRYPTION_REQUIRED",
+      "default_value": "true",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "Require secure TCP",
+      "description": "Require negotiated authenticated and encrypted game TCP. Disable only to allow insecure legacy clients.",
+      "env_variable": "TCP_ENCRYPTION_REQUIRED",
       "default_value": "true",
       "user_viewable": true,
       "user_editable": true,

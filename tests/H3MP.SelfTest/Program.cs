@@ -50,11 +50,11 @@ static async Task<(TestClient c, List<(ServerPackets id, R r)> got)> Join(
             byte[] proof = System.Security.Cryptography.HMACSHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes(joinPassword),
                 System.Text.Encoding.UTF8.GetBytes(challenge));
-            welcome.S(Convert.ToBase64String(proof)).S(UdpSessionCrypto.Capability);
-            c.EnableSecureUdp(joinPassword, challenge);
+            welcome.S(Convert.ToBase64String(proof)).S(UdpSessionCrypto.SecureCapability);
+            c.EnableSecureTransport(joinPassword, challenge);
         }
     }
-    await c.SendTcp(welcome.Framed());
+    await c.SendTcpPlain(welcome.Framed());
     if (bindUdp) c.UdpHello();
     var got = new List<(ServerPackets, R)>();
     while (true)
@@ -148,6 +148,19 @@ try
         try { UdpSessionCrypto.Derive("short", challenge); }
         catch (ArgumentException) { weakPasswordRejected = true; }
         Check(weakPasswordRejected, "secure UDP refuses low-entropy short passwords");
+
+        var clientTcp = UdpSessionCrypto.Derive(password, challenge, "TCP");
+        var serverTcp = UdpSessionCrypto.Derive(password, challenge, "TCP");
+        byte[] tcpRecord = clientTcp.EncryptClientRecord(27, payload);
+        Check(serverTcp.TryDecryptClientRecord(27, tcpRecord, out byte[] tcpPayload) ==
+                  UdpDecryptStatus.Success && tcpPayload.SequenceEqual(payload),
+              "TCP records use separate directional keys and preserve packet contents");
+        Check(serverTcp.TryDecryptClientRecord(27, tcpRecord, out _) == UdpDecryptStatus.Replay,
+              "replaying an authenticated TCP record is rejected");
+        var wrongTransport = UdpSessionCrypto.Derive(password, challenge, "UDP");
+        Check(wrongTransport.TryDecryptClientRecord(27, tcpRecord, out _) ==
+                  UdpDecryptStatus.AuthenticationFailed,
+              "TCP records cannot be authenticated with UDP transport keys");
     }
 
     Section("Laser attachment state");
@@ -226,6 +239,8 @@ try
         Check(new ServerConfig().TickRate == 60, "default server tick rate is 60 Hz for smoother pose relays");
         Check(new ServerConfig().UdpEncryptionRequired,
               "authenticated UDP is required by default");
+        Check(new ServerConfig().TcpEncryptionRequired,
+              "authenticated TCP is required by default");
         bool secureConfigRequiresSecret = false;
         try
         {
@@ -237,7 +252,7 @@ try
             secureConfigRequiresSecret = true;
         }
         Check(secureConfigRequiresSecret,
-              "secure UDP startup refuses a missing or too-short shared secret");
+              "secure transport startup refuses a missing or too-short shared secret");
 
         string directoryAsBanFile = Path.Combine(Path.GetTempPath(), $"h3mp-ban-dir-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directoryAsBanFile);
@@ -270,6 +285,7 @@ try
         {
             Port = 0,
             UdpEncryptionRequired = false,
+            TcpEncryptionRequired = false,
             MaxClientCount = 1,
             MaxConnectionsPerIp = 0,
             MaxConnectsPerIpPerMinute = 0,
@@ -348,6 +364,7 @@ try
         {
             Port = 0,
             UdpEncryptionRequired = false,
+            TcpEncryptionRequired = false,
             MaxClientCount = 3,
             MaxConnectionsPerIp = 0,
             MaxConnectsPerIpPerMinute = 0,
@@ -431,7 +448,7 @@ try
         watcher.Dispose();
     }
 
-    var cfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024 };
+    var cfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024 };
     var server = new GameServer(cfg, log);
     server.Start();
     int port = server.Port;
@@ -442,6 +459,7 @@ try
         {
             Port = 0, JoinPassword = "secret-key", MaxConnectionsPerIp = 0,
             JoinChallengeEnabled = false, UdpEncryptionRequired = false,
+            TcpEncryptionRequired = false,
             MaxConnectsPerIpPerMinute = 0, BanFile = null, HandshakeTimeoutSeconds = 2
         };
         var passwordLog = new Logger { Min = LogLevel.Debug };
@@ -536,10 +554,39 @@ try
                 System.Text.Encoding.UTF8.GetBytes(ReadJoinChallenge(unsupportedWelcome.Bytes)))))
             .Framed());
         Check(await unsupported.WaitClosed(1500),
-              "server refuses a password-authenticated client without secure UDP capability");
+              "server refuses a password-authenticated client without secure transport capability");
+
+        var udpOnly = await TestClient.ConnectAsync(secureServer.Port);
+        var udpOnlyWelcome = await udpOnly.ExpectTcp(ServerPackets.welcome);
+        var udpOnlyReader = new R(udpOnlyWelcome.Bytes);
+        _ = udpOnlyReader.S();
+        udpOnly.Id = udpOnlyReader.I();
+        await udpOnly.SendTcp(new W(ClientPackets.welcomeReceived)
+            .I(udpOnly.Id).S("udp-only").S("SecureRoom").I(0).I(0).I(0)
+            .S(Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(password),
+                System.Text.Encoding.UTF8.GetBytes(ReadJoinChallenge(udpOnlyWelcome.Bytes)))))
+            .S(UdpSessionCrypto.Capability).Framed());
+        Check(await udpOnly.WaitClosed(1500),
+              "server refuses clients that support secure UDP but not secure TCP");
+
+        var (tamperedTcp, _) = await Join(
+            secureServer.Port, "tampered-tcp", "SecureRoom", joinPassword: password);
+        byte[] badRecord = tamperedTcp.TcpCrypto!.EncryptClientRecord(
+            tamperedTcp.Id, new W(ClientPackets.ping).L(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Payload());
+        badRecord[^1] ^= 0x80;
+        var badFrame = new byte[sizeof(int) + badRecord.Length];
+        BitConverter.GetBytes(badRecord.Length).CopyTo(badFrame, 0);
+        badRecord.CopyTo(badFrame, sizeof(int));
+        await tamperedTcp.SendTcpRaw(badFrame);
+        Check(await tamperedTcp.WaitClosed(1500),
+              "server closes a connection on tampered authenticated TCP data");
+
         secureA.Dispose();
         secureB.Dispose();
         unsupported.Dispose();
+        udpOnly.Dispose();
+        tamperedTcp.Dispose();
         await secureServer.StopAsync();
         secureLog.Dispose();
     }
@@ -927,7 +974,7 @@ try
 
     Section("Object sync cleanup on disconnect and slot reuse");
     {
-        var syncCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MaxClientCount = 2, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
+        var syncCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 2, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
         var sync = new GameServer(syncCfg, new Logger { Min = LogLevel.Error });
         sync.Start();
         var (syncA, _) = await Join(sync.Port, "sync-a", "Sync");
@@ -972,7 +1019,7 @@ try
         await A.ExpectTcp(ServerPackets.spawnPlayer);
 
         Section("Server full");
-        var fullCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MaxClientCount = 1, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
+        var fullCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 1, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
         var full = new GameServer(fullCfg, new Logger { Min = LogLevel.Error });
         full.Start();
         var (X, _) = await Join(full.Port, "x", "S");
@@ -987,7 +1034,7 @@ try
         probe.Start();
         int metricsPort = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
-        var metricsCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MetricsPort = metricsPort, MetricsListenAddress = "127.0.0.1", MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
+        var metricsCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MetricsPort = metricsPort, MetricsListenAddress = "127.0.0.1", MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null };
         var metricsServer = new GameServer(metricsCfg, new Logger { Min = LogLevel.Error });
         metricsServer.Start();
         using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) })
@@ -1012,7 +1059,7 @@ try
         await metricsServer.StopAsync();
 
         Section("Per-IP connection limit and bans");
-        var limCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 2, MaxConnectsPerIpPerMinute = 0, BanFile = null };
+        var limCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 2, MaxConnectsPerIpPerMinute = 0, BanFile = null };
         var lim = new GameServer(limCfg, new Logger { Min = LogLevel.Error });
         lim.Start();
         var (L1, _) = await Join(lim.Port, "l1", "S");
@@ -1037,7 +1084,7 @@ try
         await lim.StopAsync();
 
         Section("Connection-rate limit");
-        var rateCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 3, BanFile = null };
+        var rateCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 3, BanFile = null };
         var rate = new GameServer(rateCfg, new Logger { Min = LogLevel.Error });
         rate.Start();
         var rateClients = new List<TestClient>();
@@ -1049,7 +1096,7 @@ try
         await rate.StopAsync();
 
         Section("Packet flood cap");
-        var floodCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, MaxClientCount = 2, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, MaxPacketsPerSecond = 50, BanFile = null };
+        var floodCfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 2, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, MaxPacketsPerSecond = 50, BanFile = null };
         var flood = new GameServer(floodCfg, new Logger { Min = LogLevel.Error });
         flood.Start();
         var (F1, _) = await Join(flood.Port, "f1", "S");

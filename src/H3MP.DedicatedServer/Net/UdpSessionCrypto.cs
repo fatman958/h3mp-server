@@ -13,11 +13,12 @@ public enum UdpDecryptStatus
     Replay,
 }
 
-/// <summary>Versioned encrypt-then-MAC UDP records compatible with .NET Framework 3.5.</summary>
+/// <summary>Versioned encrypt-then-MAC transport records compatible with .NET Framework 3.5.</summary>
 public sealed class UdpSessionCrypto
 {
     private static readonly byte[] Magic = { (byte)'H', (byte)'3', (byte)'U', (byte)'1' };
     public const string Capability = "H3MP-UDP-1";
+    public const string SecureCapability = "H3MP-SECURE-1";
     public const int MaxOverhead = 76;
 
     private readonly byte[] _clientEncryptionKey;
@@ -39,43 +40,62 @@ public sealed class UdpSessionCrypto
     }
 
     public static UdpSessionCrypto Derive(string password, string challenge)
+        => Derive(password, challenge, "UDP");
+
+    public static UdpSessionCrypto Derive(string password, string challenge, string transport)
     {
         if (string.IsNullOrEmpty(password) || Encoding.UTF8.GetByteCount(password) < 16)
-            throw new ArgumentException("Secure UDP requires a join password of at least 16 UTF-8 bytes.", nameof(password));
+            throw new ArgumentException("Secure transport requires a join password of at least 16 UTF-8 bytes.", nameof(password));
         if (string.IsNullOrEmpty(challenge))
-            throw new ArgumentException("Secure UDP requires a server challenge.", nameof(challenge));
+            throw new ArgumentException("Secure transport requires a server challenge.", nameof(challenge));
+        if (transport != "UDP" && transport != "TCP")
+            throw new ArgumentException("Secure transport must be UDP or TCP.", nameof(transport));
 
         byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
         byte[] challengeBytes = Encoding.UTF8.GetBytes(challenge);
-        byte[] context = Combine(Encoding.ASCII.GetBytes("H3MP UDP session v1\0"), challengeBytes);
+        byte[] context = Combine(Encoding.ASCII.GetBytes("H3MP " + transport + " session v1\0"), challengeBytes);
         byte[] master = Hmac(passwordBytes, context);
 
         return new UdpSessionCrypto(
-            DeriveKey(master, "client-to-server encryption"),
-            DeriveKey(master, "client-to-server authentication"),
-            DeriveKey(master, "server-to-client encryption"),
-            DeriveKey(master, "server-to-client authentication"));
+            DeriveKey(master, transport, "client-to-server encryption"),
+            DeriveKey(master, transport, "client-to-server authentication"),
+            DeriveKey(master, transport, "server-to-client encryption"),
+            DeriveKey(master, transport, "server-to-client authentication"));
     }
 
     /// <summary>Creates [clientId][authenticated encrypted record] for client-to-server UDP.</summary>
     public byte[] EncryptClientDatagram(int clientId, byte[] payload)
     {
         byte[] id = Int32Bytes(clientId);
-        byte[] record = Encrypt(payload, Interlocked.Increment(ref _clientSequence),
-                                _clientEncryptionKey, _clientAuthenticationKey, id);
+        byte[] record = EncryptClientRecord(clientId, payload);
         return Combine(id, record);
     }
 
+    /// <summary>Creates an authenticated encrypted client-to-server transport record.</summary>
+    public byte[] EncryptClientRecord(int clientId, byte[] payload)
+        => Encrypt(payload, Interlocked.Increment(ref _clientSequence),
+                   _clientEncryptionKey, _clientAuthenticationKey, Int32Bytes(clientId));
+
     /// <summary>Creates an authenticated encrypted record for server-to-client UDP.</summary>
     public byte[] EncryptServerDatagram(int clientId, byte[] payload)
+        => EncryptServerRecord(clientId, payload);
+
+    /// <summary>Creates an authenticated encrypted server-to-client transport record.</summary>
+    public byte[] EncryptServerRecord(int clientId, byte[] payload)
         => Encrypt(payload, Interlocked.Increment(ref _serverSequence),
                    _serverEncryptionKey, _serverAuthenticationKey, Int32Bytes(clientId));
 
     public UdpDecryptStatus TryDecryptClientDatagram(int clientId, byte[] record, out byte[] payload)
+        => TryDecryptClientRecord(clientId, record, out payload);
+
+    public UdpDecryptStatus TryDecryptClientRecord(int clientId, byte[] record, out byte[] payload)
         => TryDecrypt(record, _clientEncryptionKey, _clientAuthenticationKey, Int32Bytes(clientId),
                       _clientReplay, out payload);
 
     public UdpDecryptStatus TryDecryptServerDatagram(int clientId, byte[] record, out byte[] payload)
+        => TryDecryptServerRecord(clientId, record, out payload);
+
+    public UdpDecryptStatus TryDecryptServerRecord(int clientId, byte[] record, out byte[] payload)
         => TryDecrypt(record, _serverEncryptionKey, _serverAuthenticationKey, Int32Bytes(clientId),
                       _serverReplay, out payload);
 
@@ -159,8 +179,8 @@ public sealed class UdpSessionCrypto
            record[0] == Magic[0] && record[1] == Magic[1] &&
            record[2] == Magic[2] && record[3] == Magic[3];
 
-    private static byte[] DeriveKey(byte[] master, string label)
-        => Hmac(master, Encoding.ASCII.GetBytes("H3MP UDP v1 " + label));
+    private static byte[] DeriveKey(byte[] master, string transport, string label)
+        => Hmac(master, Encoding.ASCII.GetBytes("H3MP " + transport + " v1 " + label));
 
     private static byte[] Hmac(byte[] key, byte[] data)
     {

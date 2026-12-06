@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace BepInEx
 {
@@ -27,6 +28,7 @@ namespace BepInEx
         public readonly List<string> Warnings = new List<string>();
         public void LogWarning(string message) => Warnings.Add(message);
         public void LogInfo(string message) { }
+        public void LogError(string message) { }
     }
 
 }
@@ -44,6 +46,30 @@ namespace HarmonyLib
         public Harmony(string id) { }
         public void PatchAll(System.Reflection.Assembly assembly) { }
         public void UnpatchSelf() { }
+    }
+
+    public sealed class CodeInstruction
+    {
+        public readonly System.Reflection.Emit.OpCode opcode;
+        public readonly object operand;
+
+        public CodeInstruction(System.Reflection.Emit.OpCode opcode, object operand)
+        {
+            this.opcode = opcode;
+            this.operand = operand;
+        }
+    }
+
+    public static class AccessTools
+    {
+        public static System.Reflection.MethodInfo Method(Type type, string name, Type[] parameters = null)
+        {
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static |
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            return parameters == null
+                ? type.GetMethod(name, flags)
+                : type.GetMethod(name, flags, null, parameters, null);
+        }
     }
 }
 
@@ -158,6 +184,7 @@ namespace H3MP.Networking
         public bool ReadBool() => false;
         public float ReadFloat() => 0;
         public string ReadString() => "";
+        public byte[] ReadBytes(int count, bool readLength = false) => new byte[count];
         public void Dispose() { }
     }
 
@@ -171,6 +198,15 @@ namespace H3MP.Networking
         public static Client singleton { get; } = new Client();
         public int ID;
         public UDP udp = new UDP();
+        public TCP tcp = new TCP();
+        public void Disconnect(bool sendToServer, int code) { }
+
+        public sealed class TCP
+        {
+            public Stream stream = Stream.Null;
+            public void SendData(Packet packet, bool overrideWelcome = false) { }
+            private int HandleData(byte[] data) => 0;
+        }
 
         public sealed class UDP
         {

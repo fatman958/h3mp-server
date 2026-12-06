@@ -3,6 +3,7 @@ using H3MP.DedicatedServer.Net;
 using H3MP.Tracking;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Timers;
@@ -115,6 +116,7 @@ namespace H3MP.Networking
             public NetworkStream stream;
             public Packet receivedData;
             public byte[] receiveBuffer;
+            internal readonly object sendLock = new object();
 
             public void Connect()
             {
@@ -154,7 +156,23 @@ namespace H3MP.Networking
                     {
                         if (socket != null)
                         {
-                            stream.BeginWrite(packet.ToArray(), 0, packet.Length(), null, null);
+                            lock (sendLock)
+                            {
+                                byte[] data = packet.ToArray();
+                                if (Mod.TcpCrypto != null)
+                                {
+                                    if (data.Length < sizeof(int) * 2 ||
+                                        BitConverter.ToInt32(data, 0) != data.Length - sizeof(int))
+                                        throw new InvalidDataException("H3MP attempted to send a malformed TCP frame.");
+                                    byte[] plaintext = new byte[data.Length - sizeof(int)];
+                                    Buffer.BlockCopy(data, sizeof(int), plaintext, 0, plaintext.Length);
+                                    byte[] record = Mod.TcpCrypto.EncryptClientRecord(Client.singleton.ID, plaintext);
+                                    data = new byte[sizeof(int) + record.Length];
+                                    Buffer.BlockCopy(BitConverter.GetBytes(record.Length), 0, data, 0, sizeof(int));
+                                    Buffer.BlockCopy(record, 0, data, sizeof(int), record.Length);
+                                }
+                                stream.BeginWrite(data, 0, data.Length, null, null);
+                            }
                         }
                     }
                     catch (Exception ex)
@@ -220,6 +238,13 @@ namespace H3MP.Networking
                     readLength = false;
                     // So here we take all the data for that new packet
                     byte[] packetBytes = receivedData.ReadBytes(packetLength);
+                    if (Mod.TcpCrypto != null)
+                    {
+                        if (Mod.TcpCrypto.TryDecryptServerRecord(singleton.ID, packetBytes, out byte[] plaintext) !=
+                            UdpDecryptStatus.Success)
+                            throw new InvalidDataException("Received an unauthenticated or replayed server TCP record.");
+                        packetBytes = plaintext;
+                    }
                     ThreadManager.ExecuteOnMainThread(() =>
                     {
                         if (singleton.isConnected)

@@ -45,23 +45,22 @@ commands, systemd/Docker, and Pterodactyl notes.
 
 ### Secure client transport and join password
 
-Secure UDP is required by default. Configure a unique, high-entropy `JoinPassword` with at least
-16 UTF-8 bytes in `Config.json` or set `JOIN_PASSWORD` in the server environment. The server will
-refuse to start in secure mode without that secret and `JoinChallengeEnabled: true`. Restrict
+Secure TCP and UDP are required by default. Configure a unique, high-entropy `JoinPassword` with at
+least 16 UTF-8 bytes in `Config.json` or set `JOIN_PASSWORD` in the server environment. The server
+will refuse to start in secure mode without that secret and `JoinChallengeEnabled: true`. Restrict
 access to the config file and do not put the password in command-line arguments or logs.
 
 Every player must install the H3MPV2 package and set the same password in
 `BepInEx/config/fatman958.h3mp.lasersync.cfg` (`Security.JoinPassword`). The client and server
-prove the challenge, derive separate directional UDP keys, authenticate/encrypt datagrams, and
-reject replayed sequence numbers. Stock H3MP clients cannot negotiate secure UDP and will be
-rejected.
+prove the challenge, derive separate directional keys for each transport, and authenticate/encrypt
+game TCP frames and UDP datagrams. Both transports reject replayed sequence numbers. The initial
+Welcome and challenge proof precede transport encryption; gameplay packets are protected after
+successful negotiation. Stock H3MP clients cannot negotiate secure transport and will be rejected.
 
-Only UDP game datagrams are encrypted by this transport. TCP game packets remain unencrypted, so
-do not treat this as end-to-end protection of all game traffic.
-
-To intentionally allow stock/raw-UDP clients, set `UdpEncryptionRequired` to `false`. This is an
-insecure compatibility mode: UDP is not authenticated or encrypted, and same-IP endpoint claims
-can still race. Do not use it on an untrusted public server.
+To intentionally allow legacy clients, set both `TcpEncryptionRequired` and
+`UdpEncryptionRequired` to `false`. This explicitly insecure compatibility mode leaves TCP
+unencrypted and restores raw UDP, including its same-IP endpoint-claim race. Do not use it on an
+untrusted public server.
 
 ## Allow network traffic
 
@@ -76,7 +75,7 @@ binds to loopback by default.
 
 ## Install the H3MPV2 client
 
-The local package `artifacts/H3MPV2-2.1.0.zip` can be imported in r2modman using **Settings →
+The local package `artifacts/H3MPV2-2.2.0.zip` can be imported in r2modman using **Settings →
 Import local mod**. It contains the original H3MP DLL and the separately built laser/password
 extension. Install the H3VR BepInEx pack in the profile and do not install another H3MP package
 alongside it. See [the package README](../src/H3MPV2/PACKAGE-README.md) for package provenance and

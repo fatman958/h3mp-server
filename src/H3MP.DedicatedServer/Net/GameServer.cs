@@ -150,13 +150,13 @@ public sealed class GameServer
 
     public void Start()
     {
-        if (Config.UdpEncryptionRequired &&
+        if ((Config.UdpEncryptionRequired || Config.TcpEncryptionRequired) &&
             (string.IsNullOrEmpty(Config.JoinPassword) ||
              System.Text.Encoding.UTF8.GetByteCount(Config.JoinPassword) < 16 ||
              !Config.JoinChallengeEnabled))
             throw new InvalidOperationException(
-                "Secure UDP is required by default. Configure JoinPassword with at least 16 UTF-8 bytes and keep JoinChallengeEnabled=true. " +
-                "Set UdpEncryptionRequired=false only to allow insecure legacy clients.");
+                "Secure TCP/UDP transport is required by default. Configure JoinPassword with at least 16 UTF-8 bytes and keep JoinChallengeEnabled=true. " +
+                "Disable the encryption-required options only to allow insecure legacy clients.");
 
         if (!IPAddress.TryParse(Config.ListenAddress, out var listen))
             throw new ArgumentException($"ListenAddress \"{Config.ListenAddress}\" is not an IP address.");
@@ -182,6 +182,7 @@ public sealed class GameServer
         Log.Info($"Protocol target: H3MP {ProtocolCompatibility.TargetH3mpVersion} " +
                  $"({Enum.GetValues<ClientPackets>().Length} client and {Enum.GetValues<ServerPackets>().Length} server packet IDs; client version is not negotiated).");
         Log.Info($"UDP transport security: {(Config.UdpEncryptionRequired ? "required" : "legacy-compatible (insecure clients allowed)")}");
+        Log.Info($"TCP transport security: {(Config.TcpEncryptionRequired ? "required" : "legacy-compatible (insecure clients allowed)")}");
 
         _tasks.Add(Task.Run(RunLoopAsync));
         _tasks.Add(Task.Run(AcceptLoopAsync));

@@ -1,5 +1,10 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using FistVR;
+using HarmonyLib;
+using H3MP.Networking;
 using H3MP.LaserSync;
 using H3MP.Tracking;
 
@@ -20,6 +25,19 @@ void Patch(string nestedType, string method, TrackedItem item)
 
 var plugin = new LaserSyncPlugin();
 LaserSyncPlugin.Instance = plugin;
+var joinPatch = typeof(LaserSyncPlugin).GetNestedType("JoinPasswordPatch", BindingFlags.NonPublic)!;
+var receivePatch = joinPatch.GetNestedType("SecureTcpReceivePatch", BindingFlags.NonPublic)!;
+var transpiler = receivePatch.GetMethod("Transpiler", BindingFlags.NonPublic | BindingFlags.Static)!;
+var readBytes = typeof(Packet).GetMethod(nameof(Packet.ReadBytes), new[] { typeof(int), typeof(bool) })!;
+var transpiled = ((IEnumerable<CodeInstruction>)transpiler.Invoke(null, new object[]
+{
+    new[] { new CodeInstruction(OpCodes.Callvirt, readBytes) }
+})!).ToList();
+var decryptTcp = joinPatch.GetMethod("DecryptTcpPacket", BindingFlags.NonPublic | BindingFlags.Static)!;
+Check(transpiled.Count == 2 && transpiled[1].opcode == OpCodes.Call &&
+      Equals(transpiled[1].operand, decryptTcp),
+      "TCP receive transpiler inserts authenticated record decoding after H3MP extracts a frame");
+
 var ownerLaser = new LaserLightAttachment { SettingsIndex = 2, ColorSettingsIndex = 1, ZeroDistanceIndex = 2 };
 var owner = new TrackedItem(new FVRFireArmAttachment { AttachmentInterface = ownerLaser });
 Patch("TrackedItemPatch", "Postfix", owner);

@@ -2,7 +2,7 @@
 
 The local r2modman package installs the original H3MP 1.14.1 client assembly and its laser/password
 extension in one package. The extension adds vanilla laser/light attachment synchronization and
-optional challenge-based direct-IP join-password support while retaining H3MP's plugin identifier.
+challenge-based direct-IP join-password support with authenticated encrypted TCP and UDP transport.
 
 The full H3MP source is included, but it has not been ported to the current H3VR API. Building
 `H3MP.csproj` against the installed game's managed assemblies currently fails because many game
@@ -23,7 +23,7 @@ dotnet build src/H3MP.LaserSync -c Release \
 python3 src/H3MPV2/package.py --h3mp-dll "/path/to/original/H3MP.dll"
 ```
 
-The package builder creates `artifacts/H3MPV2-2.1.0.zip` for r2modman's **Import local mod**
+The package builder creates `artifacts/H3MPV2-2.2.0.zip` for r2modman's **Import local mod**
 action. The package includes the original `H3MP.dll`, built `H3MP.LaserSync.dll`, Open.NAT runtime
 dependencies, and GPL license. Do not install a second H3MP package in the same profile.
 
@@ -114,7 +114,7 @@ The **config** refers to a file in the H3MP folder called **Config.json** which 
 - **_ServerName_**: The name of your server if you host publicly
 - **_TickRate_**: How many times a second updates will be sent to other players
 - **_JoinPassword_**: High-entropy shared secret (at least 16 UTF-8 bytes) used for the challenge
-  and secure UDP transport. Every H3MPV2 client must use the same value.
+  and secure TCP/UDP transport. Every H3MPV2 client must use the same value.
 
 ## Hosting
 

@@ -164,12 +164,19 @@ internal sealed class ClientHandlers
         }
 
         bool secureUdp = false;
+        bool secureTcp = false;
         if (p.UnreadLength > 0)
         {
             string capability = ReadBounded(p, 64, "transport capability");
-            if (capability != UdpSessionCrypto.Capability)
+            if (capability == UdpSessionCrypto.SecureCapability)
+            {
+                secureUdp = true;
+                secureTcp = true;
+            }
+            else if (capability == UdpSessionCrypto.Capability)
+                secureUdp = true;
+            else
                 throw new ProtocolException($"unsupported transport capability \"{capability}\".");
-            secureUdp = true;
         }
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in welcomeReceived.");
 
@@ -179,22 +186,31 @@ internal sealed class ClientHandlers
             s.Disconnect(c, "secure UDP is required; update the H3MP client extension");
             return;
         }
-        if (secureUdp)
+        if (s.Config.TcpEncryptionRequired && !secureTcp)
+        {
+            s.Log.Warn($"Client {c.Id} does not support required authenticated TCP.");
+            s.Disconnect(c, "secure TCP is required; update the H3MP client extension");
+            return;
+        }
+        if (secureUdp || secureTcp)
         {
             if (!passwordVerified || string.IsNullOrEmpty(joinPassword) ||
                 !s.Config.JoinChallengeEnabled || c.JoinChallenge == null)
             {
-                s.Log.Warn($"Client {c.Id} advertised secure UDP without a verified challenge proof.");
-                s.Disconnect(c, "secure UDP negotiation failed");
+                s.Log.Warn($"Client {c.Id} advertised secure transport without a verified challenge proof.");
+                s.Disconnect(c, "secure transport negotiation failed");
                 return;
             }
             if (System.Text.Encoding.UTF8.GetByteCount(joinPassword) < 16)
             {
-                s.Log.Warn($"Client {c.Id} attempted secure UDP with a join password shorter than 16 UTF-8 bytes.");
-                s.Disconnect(c, "secure UDP requires a stronger join password");
+                s.Log.Warn($"Client {c.Id} attempted secure transport with a join password shorter than 16 UTF-8 bytes.");
+                s.Disconnect(c, "secure transport requires a stronger join password");
                 return;
             }
-            c.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, c.JoinChallenge);
+            if (secureUdp)
+                c.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, c.JoinChallenge, "UDP");
+            if (secureTcp)
+                c.TcpCrypto = UdpSessionCrypto.Derive(joinPassword, c.JoinChallenge, "TCP");
         }
 
         if (claimedId != c.Id)

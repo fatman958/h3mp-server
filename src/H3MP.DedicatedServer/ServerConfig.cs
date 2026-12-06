@@ -70,6 +70,8 @@ public sealed class ServerConfig
     public bool JoinChallengeEnabled { get; set; } = true;
     /// <summary>Require authenticated, encrypted UDP from clients advertising H3MP-UDP-1.</summary>
     public bool UdpEncryptionRequired { get; set; } = true;
+    /// <summary>Require authenticated, encrypted TCP from clients advertising H3MP-SECURE-1.</summary>
+    public bool TcpEncryptionRequired { get; set; } = true;
     /// <summary>Reject exact repeated UDP payloads seen within this many seconds; 0 disables replay screening.</summary>
     public int UdpReplayWindowSeconds { get; set; }
     /// <summary>Use TLS when connecting to the H3MP index server.</summary>

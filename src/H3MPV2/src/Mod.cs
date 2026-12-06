@@ -43,7 +43,7 @@ namespace H3MP
         // BepinEx
         public const string pluginGuid = "VIP.TommySoucy.H3MP";
         public const string pluginName = "H3MPV2";
-        public const string pluginVersion = "2.1.0";
+        public const string pluginVersion = "2.2.0";
 
         // Assets
         public static JObject config;
@@ -57,6 +57,7 @@ namespace H3MP
         public static Dictionary<string, string> sosigWearableMap;
         public static string JoinChallenge = "";
         public static UdpSessionCrypto UdpCrypto;
+        public static volatile UdpSessionCrypto TcpCrypto;
         public static string H3MPPath;
         public static GameObject glassPrefab;
         public static GameObject glassPFXPrefab;

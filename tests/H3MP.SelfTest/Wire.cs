@@ -53,8 +53,10 @@ sealed class TestClient : IDisposable
     public readonly Channel<(int id, byte[] body)> Tcp = Channel.CreateUnbounded<(int, byte[])>();
     public readonly Channel<(int id, byte[] body)> Udp = Channel.CreateUnbounded<(int, byte[])>();
     public int BadUdpFraming;
+    public int BadTcpFraming;
     public bool TcpClosed;
     public UdpSessionCrypto? UdpCrypto;
+    public UdpSessionCrypto? TcpCrypto;
     public string? UdpChallenge;
     public byte[]? LastSecureUdpDatagram;
 
@@ -97,6 +99,16 @@ sealed class TestClient : IDisposable
             int len = BitConverter.ToInt32(lenBuf);
             var body = new byte[len];
             if (!await ReadExact(body, len)) break;
+            if (TcpCrypto != null)
+            {
+                if (TcpCrypto.TryDecryptServerRecord(Id, body, out byte[] plaintext) !=
+                    UdpDecryptStatus.Success)
+                {
+                    BadTcpFraming++;
+                    break;
+                }
+                body = plaintext;
+            }
             Tcp.Writer.TryWrite((BitConverter.ToInt32(body, 0), body[4..]));
         }
         TcpClosed = true;
@@ -131,7 +143,22 @@ sealed class TestClient : IDisposable
         }
     }
 
-    public async Task SendTcp(byte[] framed) { await _ns.WriteAsync(framed); await _ns.FlushAsync(); }
+    public async Task SendTcp(byte[] framed)
+    {
+        if (TcpCrypto != null)
+        {
+            if (framed.Length < sizeof(int) * 2 ||
+                BitConverter.ToInt32(framed) != framed.Length - sizeof(int))
+                throw new InvalidDataException("Attempted to send malformed test TCP framing.");
+            byte[] record = TcpCrypto.EncryptClientRecord(Id, framed[sizeof(int)..]);
+            framed = new byte[sizeof(int) + record.Length];
+            BitConverter.GetBytes(record.Length).CopyTo(framed, 0);
+            record.CopyTo(framed, sizeof(int));
+        }
+        await SendTcpRaw(framed);
+    }
+
+    public async Task SendTcpPlain(byte[] framed) => await SendTcpRaw(framed);
     public async Task SendTcpRaw(byte[] bytes) { await _ns.WriteAsync(bytes); await _ns.FlushAsync(); }
 
     /// <summary>Client -> server UDP: [int clientId][int len][payload]</summary>
@@ -166,10 +193,11 @@ sealed class TestClient : IDisposable
         _udp.Send(d, d.Length);
     }
 
-    public void EnableSecureUdp(string password, string challenge)
+    public void EnableSecureTransport(string password, string challenge)
     {
         UdpChallenge = challenge;
-        UdpCrypto = UdpSessionCrypto.Derive(password, challenge);
+        UdpCrypto = UdpSessionCrypto.Derive(password, challenge, "UDP");
+        TcpCrypto = UdpSessionCrypto.Derive(password, challenge, "TCP");
     }
 
     public static async Task<(int id, byte[] body)?> Next(Channel<(int, byte[])> ch, int ms)

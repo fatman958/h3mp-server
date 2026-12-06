@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection.Emit;
 using BepInEx;
 using FistVR;
 using HarmonyLib;
@@ -11,7 +13,7 @@ using H3MP.DedicatedServer.Net;
 
 namespace H3MP.LaserSync
 {
-    [BepInPlugin("fatman958.h3mp.lasersync", "H3MP Laser Sync", "0.3.0")]
+    [BepInPlugin("fatman958.h3mp.lasersync", "H3MP Laser Sync", "0.4.0")]
     [BepInDependency("VIP.TommySoucy.H3MP", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class LaserSyncPlugin : BaseUnityPlugin
     {
@@ -19,6 +21,8 @@ namespace H3MP.LaserSync
         private ConfigEntry<string> joinPassword;
         private static string joinChallenge = "";
         private static UdpSessionCrypto udpCrypto;
+        private static volatile UdpSessionCrypto tcpCrypto;
+        private static readonly object tcpSendGate = new object();
         private const int UdpMtu = 1300;
         private static readonly Dictionary<TrackedItem, AttachmentSync> attachments =
             new Dictionary<TrackedItem, AttachmentSync>();
@@ -48,6 +52,7 @@ namespace H3MP.LaserSync
             {
                 joinChallenge = "";
                 udpCrypto = null;
+                tcpCrypto = null;
                 int originalReadPos = packet.readPos;
                 try
                 {
@@ -97,6 +102,7 @@ namespace H3MP.LaserSync
 
                 try
                 {
+                    UdpSessionCrypto negotiatedTcpCrypto = null;
                     using (var packet = new Packet((int)ClientPackets.welcomeReceived))
                     {
                         packet.Write(Client.singleton.ID);
@@ -113,14 +119,19 @@ namespace H3MP.LaserSync
                                 packet.Write(Convert.ToBase64String(hmac.ComputeHash(
                                     System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
                             }
-                            udpCrypto = UdpSessionCrypto.Derive(password, joinChallenge);
-                            packet.Write(UdpSessionCrypto.Capability);
+                            udpCrypto = UdpSessionCrypto.Derive(password, joinChallenge, "UDP");
+                            negotiatedTcpCrypto = UdpSessionCrypto.Derive(password, joinChallenge, "TCP");
+                            packet.Write(UdpSessionCrypto.SecureCapability);
                         }
                         else
                         {
                             packet.Write(password);
                         }
-                        ClientSend.SendTCPData(packet);
+                        lock (tcpSendGate)
+                        {
+                            ClientSend.SendTCPData(packet);
+                            tcpCrypto = negotiatedTcpCrypto;
+                        }
                     }
                     Instance.Logger.LogInfo("Sent join password to the H3MP server.");
                     return false;
@@ -129,6 +140,71 @@ namespace H3MP.LaserSync
                 {
                     Instance.Logger.LogWarning("Could not send the password-aware welcome: " + ex.Message);
                     return false;
+                }
+            }
+
+            [HarmonyPatch(typeof(Client.TCP), "SendData")]
+            private static class SecureTcpSendPatch
+            {
+                private static bool Prefix(Packet packet, Client.TCP __instance, out bool __state)
+                {
+                    System.Threading.Monitor.Enter(tcpSendGate);
+                    __state = true;
+                    if (tcpCrypto == null) return true;
+                    try
+                    {
+                        byte[] framed = packet.ToArray();
+                        if (framed.Length < sizeof(int) * 2 ||
+                            BitConverter.ToInt32(framed, 0) != framed.Length - sizeof(int))
+                            throw new InvalidDataException("H3MP attempted to send a malformed TCP frame.");
+
+                        byte[] plaintext = new byte[framed.Length - sizeof(int)];
+                        Buffer.BlockCopy(framed, sizeof(int), plaintext, 0, plaintext.Length);
+                        byte[] record = tcpCrypto.EncryptClientRecord(Client.singleton.ID, plaintext);
+                        byte[] secureFrame = new byte[sizeof(int) + record.Length];
+                        Buffer.BlockCopy(BitConverter.GetBytes(record.Length), 0, secureFrame, 0, sizeof(int));
+                        Buffer.BlockCopy(record, 0, secureFrame, sizeof(int), record.Length);
+                        __instance.stream.BeginWrite(secureFrame, 0, secureFrame.Length, null, null);
+                        System.Threading.Monitor.Exit(tcpSendGate);
+                        __state = false;
+                        return false;
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Threading.Monitor.Exit(tcpSendGate);
+                        __state = false;
+                        Instance.Logger.LogError("Could not send authenticated TCP data: " + ex.Message);
+                        Client.singleton.Disconnect(false, 2);
+                        return false;
+                    }
+                }
+
+                private static Exception Finalizer(Exception __exception, bool __state)
+                {
+                    if (__state) System.Threading.Monitor.Exit(tcpSendGate);
+                    return __exception;
+                }
+            }
+
+            [HarmonyPatch(typeof(Client.TCP), "HandleData")]
+            private static class SecureTcpReceivePatch
+            {
+                private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+                {
+                    var readBytes = AccessTools.Method(
+                        typeof(Packet), nameof(Packet.ReadBytes), new[] { typeof(int), typeof(bool) }) ??
+                        AccessTools.Method(typeof(Packet), nameof(Packet.ReadBytes), new[] { typeof(int) });
+                    var decrypt = AccessTools.Method(typeof(JoinPasswordPatch), nameof(DecryptTcpPacket));
+                    var code = new List<CodeInstruction>(instructions);
+                    if (readBytes == null || decrypt == null)
+                        throw new InvalidOperationException("Could not locate H3MP's packet reader or secure TCP decoder.");
+                    int index = code.FindIndex(instruction =>
+                        (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                        Equals(instruction.operand, readBytes));
+                    if (index < 0)
+                        throw new InvalidOperationException("Could not locate H3MP's TCP frame extraction for secure transport.");
+                    code.Insert(index + 1, new CodeInstruction(OpCodes.Call, decrypt));
+                    return code;
                 }
             }
 
@@ -156,6 +232,18 @@ namespace H3MP.LaserSync
                     }
                     return false;
                 }
+            }
+
+            private static byte[] DecryptTcpPacket(byte[] record)
+            {
+                if (tcpCrypto == null) return record;
+                if (tcpCrypto.TryDecryptServerRecord(Client.singleton.ID, record, out byte[] plaintext) ==
+                    UdpDecryptStatus.Success)
+                    return plaintext;
+
+                if (Instance != null)
+                    Instance.Logger.LogWarning("Dropped unauthenticated or replayed server TCP data.");
+                throw new InvalidDataException("Received an unauthenticated or replayed server TCP record.");
             }
 
             [HarmonyPatch(typeof(ClientSend), "SendBatchedPackets")]

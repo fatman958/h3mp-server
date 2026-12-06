@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using H3MP.DedicatedServer.Protocol;
 
 namespace H3MP.DedicatedServer.Net;
 
@@ -20,6 +21,7 @@ public sealed class ClientConnection
 
     private readonly GameServer _server;
     private readonly NetworkStream _stream;
+    private readonly object _sendGate = new();
     private readonly Channel<byte[]> _out = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(MaxQueuedMessages)
         {
@@ -38,6 +40,12 @@ public sealed class ClientConnection
     public long OpenedAtUnixMs { get; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public string? JoinChallenge { get; internal set; }
     public UdpSessionCrypto? UdpCrypto { get; internal set; }
+    private UdpSessionCrypto? _tcpCrypto;
+    public UdpSessionCrypto? TcpCrypto
+    {
+        get => Volatile.Read(ref _tcpCrypto);
+        internal set => Volatile.Write(ref _tcpCrypto, value);
+    }
     internal readonly List<(string Hash, long SeenAtMs)> RecentUdpPayloads = new();
 
     // --- loop-thread-only state below ---
@@ -77,16 +85,31 @@ public sealed class ClientConnection
             int id = BinaryPrimitives.ReadInt32LittleEndian(framed.AsSpan(4));
             _server.LogOutgoingPacket(this, id, framed.AsSpan(4));
         }
-        if (Interlocked.Add(ref _queuedBytes, framed.Length) > MaxQueuedBytes)
+        lock (_sendGate)
         {
-            Interlocked.Add(ref _queuedBytes, -framed.Length);
-            _server.RequestDisconnect(this, "send queue overflow (client too slow)");
-            return;
-        }
-        if (!_out.Writer.TryWrite(framed))
-        {
-            Interlocked.Add(ref _queuedBytes, -framed.Length);
-            _server.RequestDisconnect(this, "send queue closed");
+            byte[] outgoing = framed;
+            if (TcpCrypto != null)
+            {
+                if (framed.Length < sizeof(int) + sizeof(int) ||
+                    BinaryPrimitives.ReadInt32LittleEndian(framed) != framed.Length - sizeof(int))
+                    throw new ArgumentException("TCP packet must be a complete length-prefixed frame.", nameof(framed));
+
+                byte[] record = TcpCrypto.EncryptServerRecord(Id, framed.AsSpan(sizeof(int)).ToArray());
+                outgoing = new byte[sizeof(int) + record.Length];
+                BinaryPrimitives.WriteInt32LittleEndian(outgoing, record.Length);
+                record.CopyTo(outgoing, sizeof(int));
+            }
+            if (Interlocked.Add(ref _queuedBytes, outgoing.Length) > MaxQueuedBytes)
+            {
+                Interlocked.Add(ref _queuedBytes, -outgoing.Length);
+                _server.RequestDisconnect(this, "send queue overflow (client too slow)");
+                return;
+            }
+            if (!_out.Writer.TryWrite(outgoing))
+            {
+                Interlocked.Add(ref _queuedBytes, -outgoing.Length);
+                _server.RequestDisconnect(this, "send queue closed");
+            }
         }
     }
 
@@ -129,7 +152,10 @@ public sealed class ClientConnection
                 while (end - start >= 4)
                 {
                     int len = BinaryPrimitives.ReadInt32LittleEndian(acc.AsSpan(start));
-                    if (len <= 0 || len > _server.Config.MaxPacketBytes)
+                    int maxFrameLength = TcpCrypto == null
+                        ? _server.Config.MaxPacketBytes
+                        : checked(_server.Config.MaxPacketBytes + UdpSessionCrypto.MaxOverhead);
+                    if (len <= 0 || len > maxFrameLength)
                     {
                         await _server.PostAsync(() => _server.Disconnect(this, $"invalid packet length {len}")).ConfigureAwait(false);
                         return;
@@ -138,12 +164,39 @@ public sealed class ClientConnection
 
                     byte[] payload = acc.AsSpan(start + 4, len).ToArray();
                     start += 4 + len;
-                    if (!await _server.PostNetworkAsync(
-                            () => _server.HandlePacket(this, payload, udp: false), payload.Length)
+                    bool secure = TcpCrypto != null;
+                    if (secure)
+                    {
+                            UdpDecryptStatus status = TcpCrypto!.TryDecryptClientRecord(Id, payload, out byte[] plaintext);
+                            if (status != UdpDecryptStatus.Success ||
+                                plaintext.Length < sizeof(int) ||
+                                plaintext.Length > _server.Config.MaxPacketBytes)
+                            {
+                                await _server.PostAsync(() =>
+                                    _server.Disconnect(this, $"invalid authenticated TCP record ({status})"))
+                                    .ConfigureAwait(false);
+                                return;
+                            }
+                            payload = plaintext;
+                    }
+
+                    bool isHandshake = !secure && payload.Length >= sizeof(int) &&
+                            BinaryPrimitives.ReadInt32LittleEndian(payload) == (int)ClientPackets.welcomeReceived;
+                    var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (!await _server.PostNetworkAsync(() =>
+                            {
+                                try { _server.HandlePacket(this, payload, udp: false); }
+                                finally { processed.TrySetResult(); }
+                            }, payload.Length)
                             .ConfigureAwait(false))
                     {
                         Close();
                         return;
+                    }
+                    if (isHandshake)
+                    {
+                            await processed.Task.ConfigureAwait(false);
+                            if (Closed) return;
                     }
                 }
                 if (start == end) start = end = 0;

@@ -30,11 +30,11 @@ The egg disables the stdin admin console; use the panel to stop/restart the serv
 The installer requires `SOURCE_SHA256` and rejects mutable branch URLs. Use a commit-SHA or release-tag
 archive and verify its downloaded ZIP checksum before installing.
 
-Secure UDP is required by default. Set **Join password** to a unique, high-entropy secret of at
-least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. The server refuses to
-start without it. Keep **Require secure UDP** enabled; disabling it permits insecure legacy clients
-and raw plaintext UDP. Only UDP gameplay datagrams are encrypted; TCP gameplay traffic remains
-plaintext.
+Secure TCP and UDP are required by default. Set **Join password** to a unique, high-entropy secret
+of at least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. The server refuses
+to start without it. Keep both **Require secure TCP** and **Require secure UDP** enabled. Disabling
+either permits insecure legacy traffic on that transport; disabling both restores plaintext TCP
+and raw UDP, including its endpoint-claim race.
 Index-server connections use TLS by default; only set **Allow legacy plaintext index connection**
 to `true` for an explicitly known legacy server.
 

@@ -12,9 +12,10 @@ packet enum names/IDs were compared and match. Licensed **GPLv3** (derived from 
 > disabled because those packet bodies are not validated (see [docs/PASSTHROUGH.md](docs/PASSTHROUGH.md)).
 > It has been tested against a hand-written client that follows the protocol, **not yet against the
 > real game**. The VIP package README itself warns its release is untested. Public browser listing is
-> optional; set `IndexServerEnabled` in `Config.json`. Secure UDP is required by default: configure
-> a high-entropy `JoinPassword` of at least 16 UTF-8 bytes and install the H3MPV2 client extension.
-> UDP is encrypted/authenticated with replay protection; game TCP remains unencrypted. See
+> optional; set `IndexServerEnabled` in `Config.json`. Secure TCP and UDP are required by default:
+> configure a high-entropy `JoinPassword` of at least 16 UTF-8 bytes and install the H3MPV2 client
+> extension. Game frames are encrypted/authenticated after the challenge handshake, with replay
+> protection. See
 > [docs/SETUP-AND-CONNECTION.md](docs/SETUP-AND-CONNECTION.md) before hosting.
 
 ## Run
@@ -42,7 +43,8 @@ The mod's own `Config.json` works as a config file; unknown keys are ignored. Ex
 To create a config using the server defaults, copy [`Config.example.json`](Config.example.json) to
 `Config.json` in the server's working directory. `Config.json` is optional; without it, defaults are used automatically, but secure mode still
 requires `JoinPassword` (or `JOIN_PASSWORD`) before the server will start. Set
-`UdpEncryptionRequired` to `false` only to allow insecure legacy clients.
+Set `TcpEncryptionRequired` or `UdpEncryptionRequired` to `false` only to allow insecure legacy
+clients on that transport.
 
 ## Test
 
@@ -78,7 +80,7 @@ and the server's experimental `PassthroughRelay`; it has not yet been tested in-
 
 | Area | Status |
 |---|---|
-| TCP+UDP transport, framing, UDP batching (both directions), tick-rate batching | done |
+| TCP+UDP transport, framing, UDP batching (both directions), tick-rate batching, authenticated TCP/UDP | done |
 | Welcome handshake, slot assignment (1..N), spawn/connectSync/connectionComplete flow | done |
 | Player state relay (pose, health) per scene+instance, latest-wins coalescing | done |
 | Scene / instance / IFF / color / ping / clean disconnect | done |
@@ -87,7 +89,7 @@ and the server's experimental `PassthroughRelay`; it has not yet been tested in-
 | Object registry, join sync, controller hand-off | **experimental opaque registry** (raw relay plus tracked-ID index) |
 | Take & Hold and spectator hosts | **experimental passthrough** (room-wide, unverified) |
 | Public index-server listing and browser password checks | optional `IndexServerEnabled`; direct-IP joins bypass password |
-| Mod-list enforcement, server identity authentication, and game TCP encryption | not implemented |
+| Mod-list enforcement and server identity authentication | not implemented |
 | Prometheus-style metrics and health endpoint | optional `MetricsPort` |
 
 ## Layout

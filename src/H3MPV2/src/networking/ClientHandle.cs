@@ -20,6 +20,7 @@ namespace H3MP.Networking
         {
             Mod.JoinChallenge = "";
             Mod.UdpCrypto = null;
+            Mod.TcpCrypto = null;
             string msg = packet.ReadString();
             int ID = packet.ReadInt();
             Client.singleton.SetTickRate(packet.ReadByte());

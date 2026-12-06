@@ -8,7 +8,7 @@ synchronization and optional challenge-based direct-IP join-password support.
 
 1. Select the H3VR profile in r2modman.
 2. Ensure the profile has the H3VR BepInEx pack installed.
-3. Use **Settings → Import local mod** and select `H3MPV2-2.1.0.zip`.
+3. Use **Settings → Import local mod** and select `H3MPV2-2.2.0.zip`.
 4. Do not install a second H3MP package in this profile; it would duplicate H3MP's plugin ID.
 5. Launch H3VR through r2modman.
 
@@ -23,8 +23,9 @@ JoinPassword = your-server-password
 ```
 
 Use the same high-entropy value as the server's `JoinPassword` (at least 16 UTF-8 bytes). Secure
-UDP is required by default; the package proves the challenge, negotiates authenticated encryption,
-and applies replay protection. Game TCP traffic remains unencrypted.
+TCP and UDP are required by default; the package proves the challenge, negotiates transport-specific
+authenticated encryption, and applies replay protection. The initial Welcome and challenge proof
+precede encryption; gameplay packets are protected after successful negotiation.
 
 For laser synchronization through the dedicated server, enable its experimental
 `PassthroughRelay` option and only connect trusted clients.
