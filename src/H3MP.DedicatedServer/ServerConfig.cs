@@ -66,7 +66,7 @@ public sealed class ServerConfig
     public string? IndexServerPassword { get; set; }
     /// <summary>Shared secret required by secure clients and used to derive per-connection transport keys.</summary>
     public string? JoinPassword { get; set; }
-    /// <summary>Require H3MPV2 clients to prove JoinPassword with a per-connection challenge.</summary>
+    /// <summary>Require a per-connection proof for JoinPassword; plaintext password authentication is unsupported.</summary>
     public bool JoinChallengeEnabled { get; set; } = true;
     /// <summary>Require authenticated, encrypted UDP from clients advertising H3MP-UDP-1.</summary>
     public bool UdpEncryptionRequired { get; set; } = true;

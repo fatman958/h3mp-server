@@ -253,6 +253,25 @@ try
         }
         Check(secureConfigRequiresSecret,
               "secure transport startup refuses a missing or too-short shared secret");
+        bool plaintextPasswordConfigRejected = false;
+        try
+        {
+            new GameServer(new ServerConfig
+                {
+                    Port = 0,
+                    JoinPassword = "legacy-password",
+                    JoinChallengeEnabled = false,
+                    UdpEncryptionRequired = false,
+                    TcpEncryptionRequired = false,
+                    BanFile = null
+                }, new Logger { Min = LogLevel.Error }).Start();
+        }
+        catch (InvalidOperationException)
+        {
+            plaintextPasswordConfigRejected = true;
+        }
+        Check(plaintextPasswordConfigRejected,
+              "password-protected legacy configuration refuses to disable the challenge");
 
         string directoryAsBanFile = Path.Combine(Path.GetTempPath(), $"h3mp-ban-dir-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directoryAsBanFile);
@@ -457,8 +476,8 @@ try
     {
         var passwordCfg = new ServerConfig
         {
-            Port = 0, JoinPassword = "secret-key", MaxConnectionsPerIp = 0,
-            JoinChallengeEnabled = false, UdpEncryptionRequired = false,
+            Port = 0, JoinPassword = "password-test-secret-at-least-16-bytes", MaxConnectionsPerIp = 0,
+            JoinChallengeEnabled = true, UdpEncryptionRequired = false,
             TcpEncryptionRequired = false,
             MaxConnectsPerIpPerMinute = 0, BanFile = null, HandshakeTimeoutSeconds = 2
         };
@@ -470,13 +489,18 @@ try
         var badWelcomeReader = new R(badWelcome.Bytes);
         badWelcomeReader.S();
         bad.Id = badWelcomeReader.I();
-        await bad.SendTcp(new W(ClientPackets.welcomeReceived).I(bad.Id).S("bad").S("Sandbox").I(0).I(0).I(0).S("wrong-key").Framed());
+        byte[] badProof = System.Security.Cryptography.HMACSHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes("wrong-key"),
+            System.Text.Encoding.UTF8.GetBytes(ReadJoinChallenge(badWelcome.Bytes)));
+        await bad.SendTcp(new W(ClientPackets.welcomeReceived).I(bad.Id).S("bad").S("Sandbox").I(0).I(0).I(0)
+            .S(Convert.ToBase64String(badProof)).Framed());
         var badPacket = await TestClient.Next(bad.Tcp, 500);
         Check(badPacket == null || badPacket.Value.id != (int)ServerPackets.connectionComplete,
               "direct join rejects an incorrect join password");
         bad.Dispose();
 
-        var (good, goodGot) = await Join(passwordServer.Port, "good", "Sandbox", joinPassword: "secret-key");
+        var (good, goodGot) = await Join(
+            passwordServer.Port, "good", "Sandbox", joinPassword: "password-test-secret-at-least-16-bytes");
         Check(goodGot.Any(x => x.id == ServerPackets.connectionComplete),
               "direct join accepts the configured join password");
         good.Dispose();

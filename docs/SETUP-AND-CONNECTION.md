@@ -55,7 +55,9 @@ Every player must install the H3MPV2 package and set the same password in
 prove the challenge, derive separate directional keys for each transport, and authenticate/encrypt
 game TCP frames and UDP datagrams. Both transports reject replayed sequence numbers. The initial
 Welcome and challenge proof precede transport encryption; gameplay packets are protected after
-successful negotiation. Stock H3MP clients cannot negotiate secure transport and will be rejected.
+successful negotiation. Keep `JoinChallengeEnabled` enabled whenever `JoinPassword` is configured;
+the server rejects password-protected configurations that would send credentials without a
+challenge. Stock H3MP clients cannot negotiate secure transport and will be rejected.
 
 To intentionally allow legacy clients, set both `TcpEncryptionRequired` and
 `UdpEncryptionRequired` to `false`. This explicitly insecure compatibility mode leaves TCP
@@ -75,7 +77,7 @@ binds to loopback by default.
 
 ## Install the H3MPV2 client
 
-The local package `artifacts/H3MPV2-2.2.0.zip` can be imported in r2modman using **Settings →
+The local package `artifacts/H3MPV2-2.2.1.zip` can be imported in r2modman using **Settings →
 Import local mod**. It contains the original H3MP DLL and the separately built laser/password
 extension. Install the H3VR BepInEx pack in the profile and do not install another H3MP package
 alongside it. See [the package README](../src/H3MPV2/PACKAGE-README.md) for package provenance and

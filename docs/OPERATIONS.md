@@ -25,7 +25,7 @@
 | `IndexServerPort` | 7862 | H3MP index-server TCP port |
 | `IndexServerPassword` | empty | optional password for browser joins |
 | `JoinPassword` | empty | shared secret for secure game transport; required with at least 16 UTF-8 bytes when either encryption-required option is true |
-| `JoinChallengeEnabled` | `true` | per-connection password challenge; must remain enabled for secure TCP or UDP |
+| `JoinChallengeEnabled` | `true` | per-connection password challenge; required whenever `JoinPassword` is set (plaintext password authentication is unsupported) |
 | `IndexServerTlsEnabled` | `true` | use TLS 1.2/1.3 with certificate validation for index-server connections |
 | `IndexServerTlsName` | empty | optional TLS certificate hostname override |
 | `IndexServerAllowPlaintext` | `false` | explicit legacy-only escape hatch for non-TLS index servers |

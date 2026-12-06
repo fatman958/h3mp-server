@@ -199,7 +199,8 @@ namespace H3MP.Networking
         public int ID;
         public UDP udp = new UDP();
         public TCP tcp = new TCP();
-        public void Disconnect(bool sendToServer, int code) { }
+        public int DisconnectCount;
+        public void Disconnect(bool sendToServer, int code) => DisconnectCount++;
 
         public sealed class TCP
         {
@@ -219,7 +220,8 @@ namespace H3MP.Networking
     public static class ClientSend
     {
         public static Dictionary<object, byte[]> queuedPackets = new Dictionary<object, byte[]>();
-        public static void SendTCPData(Packet packet) { }
+        public static int SendTcpCallCount;
+        public static void SendTCPData(Packet packet) => SendTcpCallCount++;
         public static void WelcomeReceived() { }
     }
 }

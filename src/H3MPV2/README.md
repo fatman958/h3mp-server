@@ -23,7 +23,7 @@ dotnet build src/H3MP.LaserSync -c Release \
 python3 src/H3MPV2/package.py --h3mp-dll "/path/to/original/H3MP.dll"
 ```
 
-The package builder creates `artifacts/H3MPV2-2.2.0.zip` for r2modman's **Import local mod**
+The package builder creates `artifacts/H3MPV2-2.2.1.zip` for r2modman's **Import local mod**
 action. The package includes the original `H3MP.dll`, built `H3MP.LaserSync.dll`, Open.NAT runtime
 dependencies, and GPL license. Do not install a second H3MP package in the same profile.
 

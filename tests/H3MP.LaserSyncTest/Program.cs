@@ -26,6 +26,20 @@ void Patch(string nestedType, string method, TrackedItem item)
 var plugin = new LaserSyncPlugin();
 LaserSyncPlugin.Instance = plugin;
 var joinPatch = typeof(LaserSyncPlugin).GetNestedType("JoinPasswordPatch", BindingFlags.NonPublic)!;
+typeof(LaserSyncPlugin).GetField("joinChallenge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, "");
+typeof(LaserSyncPlugin).GetField("joinPassword", BindingFlags.NonPublic | BindingFlags.Instance)!
+    .SetValue(plugin, new BepInEx.Configuration.ConfigEntry<string>("test-password-that-is-long-enough"));
+var welcomePrefix = joinPatch.GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static)!;
+int disconnectsBeforeMissingChallenge = Client.singleton.DisconnectCount;
+int sendsBeforeMissingChallenge = ClientSend.SendTcpCallCount;
+welcomePrefix.Invoke(null, null);
+Check(Client.singleton.DisconnectCount == disconnectsBeforeMissingChallenge + 1 &&
+      ClientSend.SendTcpCallCount == sendsBeforeMissingChallenge &&
+      plugin.Logger.Warnings.Count == 1 &&
+      plugin.Logger.Warnings[0].Contains("refusing to send the join password"),
+      "client refuses to send its join password when the server omits the challenge");
+plugin.Logger.Warnings.Clear();
+
 var receivePatch = joinPatch.GetNestedType("SecureTcpReceivePatch", BindingFlags.NonPublic)!;
 var transpiler = receivePatch.GetMethod("Transpiler", BindingFlags.NonPublic | BindingFlags.Static)!;
 var readBytes = typeof(Packet).GetMethod(nameof(Packet.ReadBytes), new[] { typeof(int), typeof(bool) })!;

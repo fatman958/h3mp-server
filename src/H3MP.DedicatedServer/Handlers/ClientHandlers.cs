@@ -133,26 +133,16 @@ internal sealed class ClientHandlers
                 s.Disconnect(c, "invalid join password");
                 return;
             }
-            bool valid;
-            if (s.Config.JoinChallengeEnabled)
+            bool valid = false;
+            if (s.Config.JoinChallengeEnabled && c.JoinChallenge != null)
             {
-                if (c.JoinChallenge == null) valid = false;
-                else
-                {
-                    using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(joinPassword));
-                    byte[] expected = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(c.JoinChallenge));
-                    byte[] actual;
-                    try { actual = Convert.FromBase64String(presented); }
-                    catch (FormatException) { actual = Array.Empty<byte>(); }
-                    valid = actual.Length == expected.Length &&
-                        System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual);
-                }
-            }
-            else
-            {
-                byte[] expected = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(joinPassword));
-                byte[] actual = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(presented));
-                valid = System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual);
+                using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(joinPassword));
+                byte[] expected = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(c.JoinChallenge));
+                byte[] actual;
+                try { actual = Convert.FromBase64String(presented); }
+                catch (FormatException) { actual = Array.Empty<byte>(); }
+                valid = actual.Length == expected.Length &&
+                    System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual);
             }
             if (!valid)
             {

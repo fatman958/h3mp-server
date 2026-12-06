@@ -13,7 +13,7 @@ using H3MP.DedicatedServer.Net;
 
 namespace H3MP.LaserSync
 {
-    [BepInPlugin("fatman958.h3mp.lasersync", "H3MP Laser Sync", "0.4.0")]
+    [BepInPlugin("fatman958.h3mp.lasersync", "H3MP Laser Sync", "0.4.1")]
     [BepInDependency("VIP.TommySoucy.H3MP", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class LaserSyncPlugin : BaseUnityPlugin
     {
@@ -99,6 +99,12 @@ namespace H3MP.LaserSync
                     ? Instance.joinPassword.Value
                     : "";
                 if (string.IsNullOrEmpty(password)) return true;
+                if (string.IsNullOrEmpty(joinChallenge))
+                {
+                    Instance.Logger.LogWarning("Server did not provide a challenge; refusing to send the join password.");
+                    Client.singleton.Disconnect(false, 2);
+                    return false;
+                }
 
                 try
                 {
@@ -111,22 +117,15 @@ namespace H3MP.LaserSync
                         packet.Write(GameManager.instance);
                         packet.Write(GM.CurrentPlayerBody.GetPlayerIFF());
                         packet.Write(GameManager.colorIndex);
-                        if (!string.IsNullOrEmpty(joinChallenge))
+                        using (var hmac = new System.Security.Cryptography.HMACSHA256(
+                            System.Text.Encoding.UTF8.GetBytes(password)))
                         {
-                            using (var hmac = new System.Security.Cryptography.HMACSHA256(
-                                System.Text.Encoding.UTF8.GetBytes(password)))
-                            {
-                                packet.Write(Convert.ToBase64String(hmac.ComputeHash(
-                                    System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
-                            }
-                            udpCrypto = UdpSessionCrypto.Derive(password, joinChallenge, "UDP");
-                            negotiatedTcpCrypto = UdpSessionCrypto.Derive(password, joinChallenge, "TCP");
-                            packet.Write(UdpSessionCrypto.SecureCapability);
+                            packet.Write(Convert.ToBase64String(hmac.ComputeHash(
+                                System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
                         }
-                        else
-                        {
-                            packet.Write(password);
-                        }
+                        udpCrypto = UdpSessionCrypto.Derive(password, joinChallenge, "UDP");
+                        negotiatedTcpCrypto = UdpSessionCrypto.Derive(password, joinChallenge, "TCP");
+                        packet.Write(UdpSessionCrypto.SecureCapability);
                         lock (tcpSendGate)
                         {
                             ClientSend.SendTCPData(packet);

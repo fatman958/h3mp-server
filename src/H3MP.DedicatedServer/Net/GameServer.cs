@@ -150,6 +150,10 @@ public sealed class GameServer
 
     public void Start()
     {
+        if (!string.IsNullOrEmpty(Config.JoinPassword) && !Config.JoinChallengeEnabled)
+            throw new InvalidOperationException(
+                "JoinPassword requires JoinChallengeEnabled=true; plaintext password authentication is not supported.");
+
         if ((Config.UdpEncryptionRequired || Config.TcpEncryptionRequired) &&
             (string.IsNullOrEmpty(Config.JoinPassword) ||
              System.Text.Encoding.UTF8.GetByteCount(Config.JoinPassword) < 16 ||

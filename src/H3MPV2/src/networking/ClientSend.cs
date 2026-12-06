@@ -131,24 +131,23 @@ namespace H3MP.Networking
                         : "";
                     if (!string.IsNullOrEmpty(joinPassword))
                     {
-                        if (!string.IsNullOrEmpty(Mod.JoinChallenge))
+                        if (string.IsNullOrEmpty(Mod.JoinChallenge))
                         {
-                            using (System.Security.Cryptography.HMACSHA256 hmac =
-                                new System.Security.Cryptography.HMACSHA256(
-                                    System.Text.Encoding.UTF8.GetBytes(joinPassword)))
-                            {
-                                byte[] proof = hmac.ComputeHash(
-                                    System.Text.Encoding.UTF8.GetBytes(Mod.JoinChallenge));
-                                packet.Write(Convert.ToBase64String(proof));
-                            }
-                            Mod.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge, "UDP");
-                            tcpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge, "TCP");
-                            packet.Write(UdpSessionCrypto.SecureCapability);
+                            Mod.LogWarning("Server did not provide a challenge; refusing to send the join password.");
+                            Client.singleton.Disconnect(false, 2);
+                            return;
                         }
-                        else
+                        using (System.Security.Cryptography.HMACSHA256 hmac =
+                            new System.Security.Cryptography.HMACSHA256(
+                                System.Text.Encoding.UTF8.GetBytes(joinPassword)))
                         {
-                            packet.Write(joinPassword);
+                            byte[] proof = hmac.ComputeHash(
+                                System.Text.Encoding.UTF8.GetBytes(Mod.JoinChallenge));
+                            packet.Write(Convert.ToBase64String(proof));
                         }
+                        Mod.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge, "UDP");
+                        tcpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge, "TCP");
+                        packet.Write(UdpSessionCrypto.SecureCapability);
                     }
                 }
 
