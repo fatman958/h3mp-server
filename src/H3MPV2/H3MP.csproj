@@ -1,0 +1,177 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <Import Project="packages\Microsoft.NETFramework.ReferenceAssemblies.net35.1.0.3\build\Microsoft.NETFramework.ReferenceAssemblies.net35.targets" Condition="Exists('packages\Microsoft.NETFramework.ReferenceAssemblies.net35.1.0.3\build\Microsoft.NETFramework.ReferenceAssemblies.net35.targets')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{4E60AEE7-BAED-4E40-8C9C-2EDC0A12F580}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>H3MP</RootNamespace>
+    <AssemblyName>H3MP</AssemblyName>
+    <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
+    <TargetFrameworkIdentifier>.NETFramework</TargetFrameworkIdentifier>
+    <TargetFrameworkRootPath>$(MSBuildProjectDirectory)/packages/Microsoft.NETFramework.ReferenceAssemblies.net35.1.0.3/build/</TargetFrameworkRootPath>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>false</Deterministic>
+    <TargetFrameworkProfile>
+    </TargetFrameworkProfile>
+    <NuGetPackageImportStamp>
+    </NuGetPackageImportStamp>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src\networking\indexServer\ISClient.cs" />
+    <Compile Include="src\networking\indexServer\ISClientHandle.cs" />
+    <Compile Include="src\networking\indexServer\ISClientSend.cs" />
+    <Compile Include="src\networking\indexServer\ISEntry.cs" />
+    <Compile Include="src\networking\indexServer\ISThreadManager.cs" />
+    <Compile Include="src\scripts\Billboard.cs" />
+    <Compile Include="src\networking\Client.cs" />
+    <Compile Include="src\networking\ClientHandle.cs" />
+    <Compile Include="src\networking\ClientSend.cs" />
+    <Compile Include="src\scripts\BodyWristMenuSection.cs" />
+    <Compile Include="src\scripts\ControllerReference.cs" />
+    <Compile Include="src\GameManager.cs" />
+    <Compile Include="src\scripts\H3MPHoverScroll.cs" />
+    <Compile Include="src\scripts\Keyboard.cs" />
+    <Compile Include="src\scripts\KinematicMarker.cs" />
+    <Compile Include="src\networking\Player.cs" />
+    <Compile Include="src\scripts\OffsetFollower.cs" />
+    <Compile Include="src\scripts\OverheadDisplay.cs" />
+    <Compile Include="src\scripts\PlayerHitbox.cs" />
+    <Compile Include="src\scripts\PlayerManager.cs" />
+    <Compile Include="src\networking\ServerClient.cs" />
+    <Compile Include="src\networking\ServerHandle.cs" />
+    <Compile Include="src\networking\Packet.cs" />
+    <Compile Include="src\networking\ServerSend.cs" />
+    <Compile Include="src\scripts\PlayerBody.cs" />
+    <Compile Include="src\networking\ThreadManager.cs" />
+    <Compile Include="src\scripts\ServerListController.cs" />
+    <Compile Include="src\scripts\TextField.cs" />
+    <Compile Include="src\scripts\TimerDestroyer.cs" />
+    <Compile Include="src\networking\TNHInstance.cs" />
+    <Compile Include="src\scripts\TrackedObjectReference.cs" />
+    <Compile Include="src\tracking\TrackedAutoMeater.cs" />
+    <Compile Include="src\tracking\TrackedAutoMeaterData.cs" />
+    <Compile Include="src\tracking\TrackedBlister.cs" />
+    <Compile Include="src\tracking\TrackedBlisterData.cs" />
+    <Compile Include="src\tracking\TrackedBreakableGlass.cs" />
+    <Compile Include="src\tracking\TrackedBreakableGlassData.cs" />
+    <Compile Include="src\tracking\TrackedBrutBlockSystem.cs" />
+    <Compile Include="src\tracking\TrackedBrutBlockSystemData.cs" />
+    <Compile Include="src\tracking\TrackedEncryption.cs" />
+    <Compile Include="src\tracking\TrackedEncryptionData.cs" />
+    <Compile Include="src\tracking\TrackedFloater.cs" />
+    <Compile Include="src\tracking\TrackedFloaterData.cs" />
+    <Compile Include="src\tracking\TrackedGatlingGun.cs" />
+    <Compile Include="src\tracking\TrackedGatlingGunData.cs" />
+    <Compile Include="src\tracking\TrackedHaze.cs" />
+    <Compile Include="src\tracking\TrackedHazeData.cs" />
+    <Compile Include="src\tracking\TrackedIris.cs" />
+    <Compile Include="src\tracking\TrackedIrisData.cs" />
+    <Compile Include="src\tracking\TrackedItem.cs" />
+    <Compile Include="src\tracking\TrackedItemData.cs" />
+    <Compile Include="src\tracking\TrackedNode.cs" />
+    <Compile Include="src\tracking\TrackedNodeData.cs" />
+    <Compile Include="src\tracking\TrackedObject.cs" />
+    <Compile Include="src\tracking\TrackedObjectData.cs" />
+    <Compile Include="src\tracking\TrackedPlayerBody.cs" />
+    <Compile Include="src\tracking\TrackedPlayerBodyData.cs" />
+    <Compile Include="src\tracking\TrackedSentinel.cs" />
+    <Compile Include="src\tracking\TrackedSentinelData.cs" />
+    <Compile Include="src\tracking\TrackedSosig.cs" />
+    <Compile Include="src\tracking\TrackedSosigData.cs" />
+    <Compile Include="src\scripts\H3MPWristMenuSection.cs" />
+    <Compile Include="src\Mod.cs" />
+    <Compile Include="src\networking\Server.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="src\patches\ActionPatches.cs" />
+    <Compile Include="src\patches\DamagePatches.cs" />
+    <Compile Include="src\patches\GeneralPatches.cs" />
+    <Compile Include="src\patches\InstantiationPatches.cs" />
+    <Compile Include="src\patches\InteractionPatches.cs" />
+    <Compile Include="src\patches\PatchController.cs" />
+    <Compile Include="src\patches\LaserSyncPatches.cs" />
+    <Compile Include="src\tracking\LaserState.cs" />
+    <Compile Include="src\patches\TNHPatches.cs" />
+    <None Include="src\tracking\TrackedTemplate.cs" />
+    <None Include="src\tracking\TrackedTemplateData.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="0Harmony, Version=2.10.2.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\HarmonyX.2.10.2\lib\net35\0Harmony.dll</HintPath>
+    </Reference>
+    <Reference Include="Assembly-CSharp, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>packages\H3VR.GameLibs.0.118.1\lib\net35\Assembly-CSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\H3VR.GameLibs.0.118.1\lib\net35\Assembly-CSharp-firstpass.dll</HintPath>
+    </Reference>
+    <Reference Include="BepInEx, Version=5.4.21.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\BepInEx.BaseLib.5.4.21\lib\net35\BepInEx.dll</HintPath>
+    </Reference>
+    <Reference Include="Mono.Cecil, Version=0.10.4.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e, processorArchitecture=MSIL">
+      <HintPath>packages\Mono.Cecil.0.10.4\lib\net35\Mono.Cecil.dll</HintPath>
+    </Reference>
+    <Reference Include="Mono.Cecil.Mdb, Version=0.10.4.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e, processorArchitecture=MSIL">
+      <HintPath>packages\Mono.Cecil.0.10.4\lib\net35\Mono.Cecil.Mdb.dll</HintPath>
+    </Reference>
+    <Reference Include="Mono.Cecil.Pdb, Version=0.10.4.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e, processorArchitecture=MSIL">
+      <HintPath>packages\Mono.Cecil.0.10.4\lib\net35\Mono.Cecil.Pdb.dll</HintPath>
+    </Reference>
+    <Reference Include="Mono.Cecil.Rocks, Version=0.10.4.0, Culture=neutral, PublicKeyToken=50cebf1cceb9d05e, processorArchitecture=MSIL">
+      <HintPath>packages\Mono.Cecil.0.10.4\lib\net35\Mono.Cecil.Rocks.dll</HintPath>
+    </Reference>
+    <Reference Include="MonoMod.RuntimeDetour, Version=22.3.23.4, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\MonoMod.RuntimeDetour.22.3.23.4\lib\net35\MonoMod.RuntimeDetour.dll</HintPath>
+    </Reference>
+    <Reference Include="MonoMod.Utils, Version=22.3.23.4, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\MonoMod.Utils.22.3.23.4\lib\net35\MonoMod.Utils.dll</HintPath>
+    </Reference>
+    <Reference Include="Open.Nat, Version=1.0.0.0, Culture=neutral, PublicKeyToken=f22a6a4582336c76, processorArchitecture=MSIL">
+      <HintPath>packages\Open.NAT.2.1.0.0\lib\net35\Open.Nat.dll</HintPath>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.Threading, Version=1.0.2856.102, Culture=neutral, PublicKeyToken=31bf3856ad364e35, processorArchitecture=MSIL">
+      <HintPath>packages\Open.NAT.2.1.0.0\lib\net35\System.Threading.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\UnityEngine.5.6.1\lib\net35\UnityEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.UI, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\H3VR.GameLibs.0.118.1\lib\net35\UnityEngine.UI.dll</HintPath>
+    </Reference>
+    <Reference Include="Valve.Newtonsoft.Json, Version=9.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>packages\H3VR.GameLibs.0.118.1\lib\net35\Valve.Newtonsoft.Json.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
+    <None Include="nuget.config" />
+  </ItemGroup>
+  <ItemGroup />
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
