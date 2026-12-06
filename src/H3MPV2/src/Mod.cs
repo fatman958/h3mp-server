@@ -54,6 +54,7 @@ namespace H3MP
         public static Material reticleFriendlyContactArrowMat;
         public static Material reticleFriendlyContactIconMat;
         public static Dictionary<string, string> sosigWearableMap;
+        public static string JoinChallenge = "";
         public static string H3MPPath;
         public static GameObject glassPrefab;
         public static GameObject glassPFXPrefab;

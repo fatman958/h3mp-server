@@ -145,6 +145,31 @@ internal sealed class H3mpClientEmulator
         _clientId = welcome.ReadInt();
         EmulatedClientIds.TryAdd(_clientId, 0);
         _tickRate = Math.Max(1, (int)welcome.ReadByte());
+        _ = welcome.ReadBool();
+        _ = welcome.ReadInt();
+        _ = welcome.ReadInt();
+        _ = welcome.ReadBool();
+        int maxHealthCount = welcome.ReadInt();
+        for (int i = 0; i < maxHealthCount; i++)
+        {
+            _ = welcome.ReadString();
+            int instanceCount = welcome.ReadInt();
+            for (int j = 0; j < instanceCount; j++)
+            {
+                _ = welcome.ReadInt();
+                _ = welcome.ReadFloat();
+                _ = welcome.ReadInt();
+            }
+        }
+        int customCount = welcome.ReadInt();
+        for (int i = 0; i < customCount; i++)
+        {
+            _ = welcome.ReadString();
+            _ = welcome.ReadInt();
+        }
+        int spectatorCount = welcome.ReadInt();
+        for (int i = 0; i < spectatorCount; i++) _ = welcome.ReadInt();
+        string joinChallenge = welcome.Remaining > 0 ? welcome.ReadString() : "";
         Console.WriteLine($"Server: {greeting}; assigned client ID {_clientId}; tick rate {_tickRate} Hz.");
 
         if (!string.IsNullOrEmpty(_options.JoinPassword))
@@ -152,7 +177,10 @@ internal sealed class H3mpClientEmulator
             byte[] passwordFrame = new PacketWriter((int)ClientPacket.WelcomeReceived)
                 .Write(_clientId).Write(_options.Name).Write(_options.Scene)
                 .Write(_options.Instance).Write(_options.Iff).Write(_options.Color)
-                .Write(_options.JoinPassword).ToFramed();
+                .Write(string.IsNullOrEmpty(joinChallenge) ? _options.JoinPassword :
+                    Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(
+                        System.Text.Encoding.UTF8.GetBytes(_options.JoinPassword),
+                        System.Text.Encoding.UTF8.GetBytes(joinChallenge)))).ToFramed();
             await SendTcpAsync(stream, passwordFrame, cancellationToken);
         }
         else

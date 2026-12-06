@@ -147,7 +147,15 @@ namespace H3MP.Networking
         public Packet(int id) { }
         public void Write(int value) { }
         public void Write(string value) { }
+        public int UnreadLength() => 0;
+        public int ReadInt() => 0;
+        public string ReadString() => "";
         public void Dispose() { }
+    }
+
+    public static class ClientHandle
+    {
+        public static void Welcome(Packet packet) { }
     }
 
     public sealed class Client

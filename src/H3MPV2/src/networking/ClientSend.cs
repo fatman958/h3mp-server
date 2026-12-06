@@ -128,7 +128,23 @@ namespace H3MP.Networking
                         ? Mod.config["JoinPassword"].ToString()
                         : "";
                     if (!string.IsNullOrEmpty(joinPassword))
-                        packet.Write(joinPassword);
+                    {
+                        if (!string.IsNullOrEmpty(Mod.JoinChallenge))
+                        {
+                            using (System.Security.Cryptography.HMACSHA256 hmac =
+                                new System.Security.Cryptography.HMACSHA256(
+                                    System.Text.Encoding.UTF8.GetBytes(joinPassword)))
+                            {
+                                byte[] proof = hmac.ComputeHash(
+                                    System.Text.Encoding.UTF8.GetBytes(Mod.JoinChallenge));
+                                packet.Write(Convert.ToBase64String(proof));
+                            }
+                        }
+                        else
+                        {
+                            packet.Write(joinPassword);
+                        }
+                    }
                 }
 
                 SendTCPData(packet);

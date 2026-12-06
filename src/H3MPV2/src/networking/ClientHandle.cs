@@ -50,6 +50,11 @@ namespace H3MP.Networking
                 Mod.registeredCustomPacketIDs.Add(cutomPacketHandlerID, cutomPacketIndex);
                 Mod.CustomPacketHandlerReceivedInvoke(cutomPacketHandlerID, cutomPacketIndex);
             }
+            int spectatorHostCount = packet.ReadInt();
+            for (int i = 0; i < spectatorHostCount; ++i)
+                _ = packet.ReadInt();
+            if (packet.UnreadLength() > 0)
+                Mod.JoinChallenge = packet.ReadString();
 
             H3MPWristMenuSection.UpdateMaxHealth(GameManager.scene, GameManager.instance, -2, -1);
 

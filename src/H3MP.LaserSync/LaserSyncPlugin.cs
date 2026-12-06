@@ -16,6 +16,7 @@ namespace H3MP.LaserSync
     {
         internal static LaserSyncPlugin Instance;
         private ConfigEntry<string> joinPassword;
+        private static string joinChallenge = "";
         private static readonly Dictionary<TrackedItem, AttachmentSync> attachments =
             new Dictionary<TrackedItem, AttachmentSync>();
         private Harmony harmony;
@@ -35,6 +36,24 @@ namespace H3MP.LaserSync
             attachments.Clear();
             if (harmony != null) harmony.UnpatchSelf();
             Instance = null;
+        }
+
+        [HarmonyPatch(typeof(ClientHandle), "Welcome")]
+        private static class WelcomeChallengePatch
+        {
+            private static void Postfix(Packet packet)
+            {
+                // The upstream welcome handler leaves trailing challenge/spectator fields unread.
+                if (packet.UnreadLength() <= 0) return;
+                int spectatorCount = packet.ReadInt();
+                for (int i = 0; i < spectatorCount; i++)
+                {
+                    if (packet.UnreadLength() <= 0) return;
+                    packet.ReadInt();
+                }
+                if (packet.UnreadLength() > 0)
+                    joinChallenge = packet.ReadString();
+            }
         }
 
         [HarmonyPatch(typeof(ClientSend), "WelcomeReceived")]
@@ -57,7 +76,19 @@ namespace H3MP.LaserSync
                         packet.Write(GameManager.instance);
                         packet.Write(GM.CurrentPlayerBody.GetPlayerIFF());
                         packet.Write(GameManager.colorIndex);
-                        packet.Write(password);
+                        if (!string.IsNullOrEmpty(joinChallenge))
+                        {
+                            using (var hmac = new System.Security.Cryptography.HMACSHA256(
+                                System.Text.Encoding.UTF8.GetBytes(password)))
+                            {
+                                packet.Write(Convert.ToBase64String(hmac.ComputeHash(
+                                    System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
+                            }
+                        }
+                        else
+                        {
+                            packet.Write(password);
+                        }
                         ClientSend.SendTCPData(packet);
                     }
                     Instance.Logger.LogInfo("Sent join password to the H3MP server.");
