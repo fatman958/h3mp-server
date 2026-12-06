@@ -3,7 +3,7 @@
 Import [`egg-h3mp-dedicated.json`](./egg-h3mp-dedicated.json) in the Pterodactyl panel under
 **Nests → Import Egg**. Create a server using the imported egg and its default Pterodactyl Debian
 image. **Server source ZIP URL** defaults to the pinned commit archive
-`https://github.com/fatman958/h3mp-server/archive/5d6ec2c47b066d8ea41b07ba704799cab8625fe9.zip`.
+`https://github.com/fatman958/h3mp-server/archive/5a876d9dbfcd82ee35b11ff44622c6b147d9f649.zip`.
 The installer refuses mutable branch URLs and requires the exact archive SHA-256. The ZIP must contain
 `src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj`; the installer builds a self-contained Linux
 binary with the .NET 8 SDK. The install node needs outbound access to NuGet.org for runtime packs.
