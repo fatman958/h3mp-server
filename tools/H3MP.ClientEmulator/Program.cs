@@ -92,6 +92,7 @@ internal sealed record EmulatorOptions(
     int Instance,
     int Iff,
     int Color,
+    string JoinPassword,
     int ClientCount,
     int DurationSeconds,
     int StateHz,
@@ -105,6 +106,7 @@ internal sealed record EmulatorOptions(
     {
         string host = "127.0.0.1";
         int port = 7863, instance = 0, iff = 0, color = 0, clients = 1, duration = 0, stateHz = 60;
+        string joinPassword = "";
         float x = 0f, y = 0f, z = 0f;
         string name = "H3MP-TestClient", scene = "IndoorRange_Updated";
         bool positionSpecified = false, verbose = false;
@@ -120,6 +122,7 @@ internal sealed record EmulatorOptions(
                 case "--instance": instance = ParseInt(Next(), "--instance"); break;
                 case "--iff": iff = ParseInt(Next(), "--iff"); break;
                 case "--color": color = ParseInt(Next(), "--color"); break;
+                case "--join-password": joinPassword = Next(); break;
                 case "--clients": clients = ParseInt(Next(), "--clients"); break;
                 case "--state-hz": stateHz = ParseInt(Next(), "--state-hz"); break;
                 case "--x": x = ParseFloat(Next(), "--x"); positionSpecified = true; break;
@@ -151,7 +154,7 @@ internal sealed record EmulatorOptions(
             throw new ArgumentException("--x, --y, and --z must be finite numbers.");
         if (duration < 0) throw new ArgumentException("--duration-seconds cannot be negative.");
 
-        return new(host, port, name, scene, instance, iff, color, clients, duration, stateHz,
+        return new(host, port, name, scene, instance, iff, color, joinPassword, clients, duration, stateHz,
                    x, y, z, positionSpecified, verbose);
     }
 
@@ -176,6 +179,7 @@ internal sealed record EmulatorOptions(
             "  --instance N                Scene instance (default 0)\n" +
             "  --iff N                     Player IFF (default 0)\n" +
             "  --color N                   Player color index (default 0)\n" +
+            "  --join-password PASSWORD    Password for servers with JoinPassword/JOIN_PASSWORD enabled\n" +
             "  --clients N                 Join sequentially, then test peer/object sync (1-32)\n" +
             "  --x/--y/--z N               Set explicit position; otherwise auto-place near a real H3VR player\n" +
             "  --state-hz N                Stationary pose updates per second (default 60)\n" +

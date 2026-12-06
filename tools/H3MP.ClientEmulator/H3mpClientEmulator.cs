@@ -147,10 +147,21 @@ internal sealed class H3mpClientEmulator
         _tickRate = Math.Max(1, (int)welcome.ReadByte());
         Console.WriteLine($"Server: {greeting}; assigned client ID {_clientId}; tick rate {_tickRate} Hz.");
 
-        byte[] response = new PacketWriter((int)ClientPacket.WelcomeReceived)
-            .Write(_clientId).Write(_options.Name).Write(_options.Scene)
-            .Write(_options.Instance).Write(_options.Iff).Write(_options.Color).ToFramed();
-        await SendTcpAsync(stream, response, cancellationToken);
+        if (!string.IsNullOrEmpty(_options.JoinPassword))
+        {
+            byte[] passwordFrame = new PacketWriter((int)ClientPacket.WelcomeReceived)
+                .Write(_clientId).Write(_options.Name).Write(_options.Scene)
+                .Write(_options.Instance).Write(_options.Iff).Write(_options.Color)
+                .Write(_options.JoinPassword).ToFramed();
+            await SendTcpAsync(stream, passwordFrame, cancellationToken);
+        }
+        else
+        {
+            byte[] response = new PacketWriter((int)ClientPacket.WelcomeReceived)
+                .Write(_clientId).Write(_options.Name).Write(_options.Scene)
+                .Write(_options.Instance).Write(_options.Iff).Write(_options.Color).ToFramed();
+            await SendTcpAsync(stream, response, cancellationToken);
+        }
         udp.Send(BitConverter.GetBytes(_clientId), sizeof(int));
 
         while (true)
