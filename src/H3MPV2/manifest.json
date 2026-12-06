@@ -1,0 +1,9 @@
+{
+  "name": "H3MPV2",
+  "version_number": "2.1.0",
+  "website_url": "https://github.com/fatman958/h3mp-server",
+  "description": "H3MP 1.14.1 with secure UDP transport, join authentication, and vanilla laser/light synchronization.",
+  "dependencies": [
+    "BepInEx-BepInExPack_H3VR-5.4.1700"
+  ]
+}

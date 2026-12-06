@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Channels;
+using H3MP.DedicatedServer.Net;
 using H3MP.DedicatedServer.Protocol;
 
 namespace H3MP.SelfTest;
@@ -53,6 +54,9 @@ sealed class TestClient : IDisposable
     public readonly Channel<(int id, byte[] body)> Udp = Channel.CreateUnbounded<(int, byte[])>();
     public int BadUdpFraming;
     public bool TcpClosed;
+    public UdpSessionCrypto? UdpCrypto;
+    public string? UdpChallenge;
+    public byte[]? LastSecureUdpDatagram;
 
     private readonly TcpClient _tcp = new();
     private readonly UdpClient _udp = new(new IPEndPoint(IPAddress.Loopback, 0));
@@ -105,6 +109,16 @@ sealed class TestClient : IDisposable
         {
             byte[] d;
             try { d = (await _udp.ReceiveAsync(_cts.Token)).Buffer; } catch { return; }
+            if (UdpCrypto != null)
+            {
+                if (UdpCrypto.TryDecryptServerDatagram(Id, d, out byte[] plaintext) !=
+                    UdpDecryptStatus.Success)
+                {
+                    BadUdpFraming++;
+                    continue;
+                }
+                d = plaintext;
+            }
             if (d.Length < 8 || BitConverter.ToInt32(d, 0) != d.Length - 4 ||
                 BitConverter.ToInt32(d, 4) != (int)ServerPackets.batchedPacket) { BadUdpFraming++; continue; }
             int off = 8;
@@ -123,7 +137,10 @@ sealed class TestClient : IDisposable
     /// <summary>Client -> server UDP: [int clientId][int len][payload]</summary>
     public void SendUdp(byte[] framedPacket)
     {
-        var d = BitConverter.GetBytes(Id).Concat(framedPacket).ToArray();
+        var d = UdpCrypto == null
+            ? BitConverter.GetBytes(Id).Concat(framedPacket).ToArray()
+            : UdpCrypto.EncryptClientDatagram(Id, framedPacket);
+        if (UdpCrypto != null) LastSecureUdpDatagram = d;
         _udp.Send(d, d.Length);
     }
     /// <summary>
@@ -132,16 +149,28 @@ sealed class TestClient : IDisposable
     /// </summary>
     public void SendUdpBatched(params byte[][] framedItems)
     {
-        var ms = new MemoryStream();
-        var bw = new BinaryWriter(ms);
-        bw.Write(Id);
-        bw.Write(4 + framedItems.Sum(i => i.Length));
-        bw.Write((int)ClientPackets.batchedPacket);
-        foreach (var it in framedItems) bw.Write(it);
-        _udp.Send(ms.ToArray(), (int)ms.Length);
+        var payload = new W(ClientPackets.batchedPacket).Raw(framedItems.SelectMany(i => i).ToArray());
+        SendUdp(payload.Framed());
     }
 
-    public void UdpHello() { var d = BitConverter.GetBytes(Id); _udp.Send(d, d.Length); }
+    public void SendRawUdp(byte[] datagram) => _udp.Send(datagram, datagram.Length);
+
+    public void UdpHello()
+    {
+        if (UdpCrypto != null)
+        {
+            SendUdp(new W(ClientPackets.batchedPacket).Framed());
+            return;
+        }
+        var d = BitConverter.GetBytes(Id);
+        _udp.Send(d, d.Length);
+    }
+
+    public void EnableSecureUdp(string password, string challenge)
+    {
+        UdpChallenge = challenge;
+        UdpCrypto = UdpSessionCrypto.Derive(password, challenge);
+    }
 
     public static async Task<(int id, byte[] body)?> Next(Channel<(int, byte[])> ch, int ms)
     {

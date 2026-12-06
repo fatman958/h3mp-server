@@ -1,15 +1,43 @@
 # H3MPV2 - Multiplayer mod for H3VR
 
-H3MPV2 is the full H3MP 1.14.1 client/server mod with integrated vanilla laser synchronization and
-optional direct-IP join-password support. It keeps the original H3MP assembly and plugin GUID for
-compatibility, but identifies itself as H3MPV2 2.0.0.
+The local r2modman package installs the original H3MP 1.14.1 client assembly and its laser/password
+extension in one package. The extension adds vanilla laser/light attachment synchronization and
+optional challenge-based direct-IP join-password support while retaining H3MP's plugin identifier.
 
-## H3MPV2 build
+The full H3MP source is included, but it has not been ported to the current H3VR API. Building
+`H3MP.csproj` against the installed game's managed assemblies currently fails because many game
+members used by the old source no longer exist. The package builder therefore uses an existing
+original `H3MP.dll` and the extension built against the local game; it does not claim that the full
+H3MP source was rebuilt.
 
-The project remains a .NET 3.5/H3VR mod project. Build it with Visual Studio or MSBuild on Windows
-after restoring `packages.config` and placing the H3VR managed assemblies and BepInEx dependencies
-at the paths expected by `H3MP.csproj`. The resulting drop-in plugin assembly is `H3MP.dll`; use
-the original H3MP folder layout and do not install the separate laser-sync plugin alongside it.
+## Build and package
+
+Use the game's actual managed assemblies, an original H3MP 1.14.1 plugin DLL, and BepInEx core:
+
+```sh
+dotnet build src/H3MP.LaserSync -c Release \
+  -p:H3vrManagedDir="/path/to/H3VR/h3vr_Data/Managed" \
+  -p:H3mpAssemblyPath="/path/to/original/H3MP.dll" \
+  -p:BepInExCoreDir="/path/to/BepInEx/core"
+
+python3 src/H3MPV2/package.py --h3mp-dll "/path/to/original/H3MP.dll"
+```
+
+The package builder creates `artifacts/H3MPV2-2.1.0.zip` for r2modman's **Import local mod**
+action. The package includes the original `H3MP.dll`, built `H3MP.LaserSync.dll`, Open.NAT runtime
+dependencies, and GPL license. Do not install a second H3MP package in the same profile.
+
+The extension's optional password is configured in
+`BepInEx/config/fatman958.h3mp.lasersync.cfg`:
+
+```ini
+[Security]
+JoinPassword = your-server-password
+```
+
+The game assemblies and BepInEx core are compile-time references and are not bundled. The Windows
+H3VR runtime cannot be launched from this Linux build environment, so in-game loading and behavior
+remain unverified.
 
 As the title says, this is a mod that adds multiplayer to the virtual reality game **Hotdogs, Horseshoes and Handgrenades**.
 
@@ -85,7 +113,8 @@ The **config** refers to a file in the H3MP folder called **Config.json** which 
 - **_Username_**: The username you will have on the server
 - **_ServerName_**: The name of your server if you host publicly
 - **_TickRate_**: How many times a second updates will be sent to other players
-- **_JoinPassword_**: Optional direct-IP join password. Every H3MPV2 client must set the same value.
+- **_JoinPassword_**: High-entropy shared secret (at least 16 UTF-8 bytes) used for the challenge
+  and secure UDP transport. Every H3MPV2 client must use the same value.
 
 ## Hosting
 

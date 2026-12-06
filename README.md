@@ -12,13 +12,16 @@ packet enum names/IDs were compared and match. Licensed **GPLv3** (derived from 
 > disabled because those packet bodies are not validated (see [docs/PASSTHROUGH.md](docs/PASSTHROUGH.md)).
 > It has been tested against a hand-written client that follows the protocol, **not yet against the
 > real game**. The VIP package README itself warns its release is untested. Public browser listing is
-> optional; set `IndexServerEnabled` in `Config.json`. The index-server password applies only to
-> browser joins; direct-IP joins bypass it.
+> optional; set `IndexServerEnabled` in `Config.json`. Secure UDP is required by default: configure
+> a high-entropy `JoinPassword` of at least 16 UTF-8 bytes and install the H3MPV2 client extension.
+> UDP is encrypted/authenticated with replay protection; game TCP remains unencrypted. See
+> [docs/SETUP-AND-CONNECTION.md](docs/SETUP-AND-CONNECTION.md) before hosting.
 
 ## Run
 
 ```sh
-dotnet run --project src/H3MP.DedicatedServer -- --port 7863 --max-clients 5 --name "My Server"
+JOIN_PASSWORD='replace-with-a-random-secret-of-at-least-16-bytes' \
+  dotnet run --project src/H3MP.DedicatedServer -- --port 7863 --max-clients 5 --name "My Server"
 # or publish a build:
 dotnet publish src/H3MP.DedicatedServer -c Release -o out && dotnet out/H3MP.DedicatedServer.dll
 ```
@@ -37,8 +40,9 @@ The mod's own `Config.json` works as a config file; unknown keys are ignored. Ex
 `ColorByIFF`, `NameplateMode`, `RadarMode`, `RadarColor` (host-only toggles in the mod, static here),
 `HandshakeTimeoutSeconds`, `MaxPacketBytes`.
 To create a config using the server defaults, copy [`Config.example.json`](Config.example.json) to
-`Config.json` in the server's working directory. `Config.json` is optional; without it, defaults are
-used automatically.
+`Config.json` in the server's working directory. `Config.json` is optional; without it, defaults are used automatically, but secure mode still
+requires `JoinPassword` (or `JOIN_PASSWORD`) before the server will start. Set
+`UdpEncryptionRequired` to `false` only to allow insecure legacy clients.
 
 ## Test
 
@@ -78,12 +82,12 @@ and the server's experimental `PassthroughRelay`; it has not yet been tested in-
 | Welcome handshake, slot assignment (1..N), spawn/connectSync/connectionComplete flow | done |
 | Player state relay (pose, health) per scene+instance, latest-wins coalescing | done |
 | Scene / instance / IFF / color / ping / clean disconnect | done |
-| Hardening: bounds-checked reads, packet-size cap, handshake timeout, pre-welcome gating, UDP endpoint bound only from the TCP peer's IP, slow-client cutoff | done |
+| Hardening: bounds-checked reads, packet-size cap, handshake timeout, pre-welcome gating, authenticated UDP endpoint binding and replay defense, slow-client cutoff | done |
 | Weapon/sosig/effect relays | **experimental passthrough** (unparsed, room-wide, unverified) |
 | Object registry, join sync, controller hand-off | **experimental opaque registry** (raw relay plus tracked-ID index) |
 | Take & Hold and spectator hosts | **experimental passthrough** (room-wide, unverified) |
 | Public index-server listing and browser password checks | optional `IndexServerEnabled`; direct-IP joins bypass password |
-| Mod-list enforcement and game-protocol authentication | not implemented |
+| Mod-list enforcement, server identity authentication, and game TCP encryption | not implemented |
 | Prometheus-style metrics and health endpoint | optional `MetricsPort` |
 
 ## Layout
@@ -112,7 +116,9 @@ Packet IDs are copied from upstream, so they follow the mod; field *layouts* in 
 
 
 ## Operations
-See `docs/OPERATIONS.md` (admin console, bans, per-IP limits, file logging, Docker, systemd).
+See [docs/SETUP-AND-CONNECTION.md](docs/SETUP-AND-CONNECTION.md) for server setup and player
+connection steps, and [docs/OPERATIONS.md](docs/OPERATIONS.md) for admin console, bans, per-IP
+limits, file logging, Docker, and systemd.
 For Pterodactyl, import `deploy/pterodactyl/egg-h3mp-dedicated.json`; the setup notes are in
 [`deploy/pterodactyl/README.md`](deploy/pterodactyl/README.md). Allocate the game port for both TCP
 and UDP.

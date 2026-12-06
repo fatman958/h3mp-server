@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../src/H3MP.LaserSync/LaserState.cs" Link="LaserState.cs" />
     <Compile Include="../../src/H3MP.LaserSync/LaserSyncPlugin.cs" Link="LaserSyncPlugin.cs" />
+    <Compile Include="../../src/H3MP.DedicatedServer/Net/UdpSessionCrypto.cs" Link="UdpSessionCrypto.cs" />
   </ItemGroup>
 </Project>

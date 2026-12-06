@@ -104,6 +104,15 @@ if (Environment.GetEnvironmentVariable("SERVER_PASSWORD") is { } serverPassword)
     config.IndexServerPassword = serverPassword;
 if (Environment.GetEnvironmentVariable("JOIN_PASSWORD") is { } joinPassword)
     config.JoinPassword = joinPassword;
+if (Environment.GetEnvironmentVariable("UDP_ENCRYPTION_REQUIRED") is { } udpEncryptionRequired)
+{
+    if (!bool.TryParse(udpEncryptionRequired, out bool required))
+    {
+        Console.Error.WriteLine("UDP_ENCRYPTION_REQUIRED must be true or false.");
+        return 2;
+    }
+    config.UdpEncryptionRequired = required;
+}
 if (Environment.GetEnvironmentVariable("INDEX_SERVER_TLS_ENABLED") is { } tlsEnabled)
 {
     if (!bool.TryParse(tlsEnabled, out bool enabled))
@@ -162,6 +171,11 @@ catch (ArgumentException ex)
 {
     log.Error(ex.Message);
     return 1;
+}
+catch (InvalidOperationException ex)
+{
+    log.Error(ex.Message);
+    return 2;
 }
 
 var done = new TaskCompletionSource();

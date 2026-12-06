@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using H3MP.DedicatedServer.Net;
 
 internal sealed class H3mpClientEmulator
 {
@@ -28,6 +29,7 @@ internal sealed class H3mpClientEmulator
     private readonly ConcurrentDictionary<int, byte> _peerStateSenders = new();
     private StandingPose _pose;
     private int _clientId;
+    private UdpSessionCrypto? _udpCrypto;
     private int _tickRate = 20;
     private int _syncRequestsReceived;
     private int _peerNotificationsReceived;
@@ -174,14 +176,19 @@ internal sealed class H3mpClientEmulator
 
         if (!string.IsNullOrEmpty(_options.JoinPassword))
         {
-            byte[] passwordFrame = new PacketWriter((int)ClientPacket.WelcomeReceived)
+            var response = new PacketWriter((int)ClientPacket.WelcomeReceived)
                 .Write(_clientId).Write(_options.Name).Write(_options.Scene)
-                .Write(_options.Instance).Write(_options.Iff).Write(_options.Color)
-                .Write(string.IsNullOrEmpty(joinChallenge) ? _options.JoinPassword :
-                    Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(
-                        System.Text.Encoding.UTF8.GetBytes(_options.JoinPassword),
-                        System.Text.Encoding.UTF8.GetBytes(joinChallenge)))).ToFramed();
-            await SendTcpAsync(stream, passwordFrame, cancellationToken);
+                .Write(_options.Instance).Write(_options.Iff).Write(_options.Color);
+            response.Write(string.IsNullOrEmpty(joinChallenge) ? _options.JoinPassword :
+                Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(_options.JoinPassword),
+                    System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
+            if (!string.IsNullOrEmpty(joinChallenge))
+            {
+                _udpCrypto = UdpSessionCrypto.Derive(_options.JoinPassword, joinChallenge);
+                response.Write(UdpSessionCrypto.Capability);
+            }
+            await SendTcpAsync(stream, response.ToFramed(), cancellationToken);
         }
         else
         {
@@ -190,7 +197,8 @@ internal sealed class H3mpClientEmulator
                 .Write(_options.Instance).Write(_options.Iff).Write(_options.Color).ToFramed();
             await SendTcpAsync(stream, response, cancellationToken);
         }
-        udp.Send(BitConverter.GetBytes(_clientId), sizeof(int));
+        if (_udpCrypto == null)
+            udp.Send(BitConverter.GetBytes(_clientId), sizeof(int));
 
         while (true)
         {
@@ -265,9 +273,15 @@ internal sealed class H3mpClientEmulator
         // The batch contains the individually framed packet directly; its length is not repeated.
         byte[] framedBatch = new PacketWriter((int)ClientPacket.BatchedPacket)
             .WriteRaw(framedState).ToFramed();
-        byte[] datagram = new byte[sizeof(int) + framedBatch.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(datagram, _clientId);
-        framedBatch.CopyTo(datagram, sizeof(int));
+        byte[] datagram;
+        if (_udpCrypto != null)
+            datagram = _udpCrypto.EncryptClientDatagram(_clientId, framedBatch);
+        else
+        {
+            datagram = new byte[sizeof(int) + framedBatch.Length];
+            BinaryPrimitives.WriteInt32LittleEndian(datagram, _clientId);
+            framedBatch.CopyTo(datagram, sizeof(int));
+        }
         udp.Send(datagram, datagram.Length);
         Interlocked.Increment(ref _posePacketsSent);
     }
@@ -407,6 +421,13 @@ internal sealed class H3mpClientEmulator
 
     private void HandleUdpDatagram(byte[] datagram)
     {
+        if (_udpCrypto != null)
+        {
+            if (_udpCrypto.TryDecryptServerDatagram(_clientId, datagram, out byte[] plaintext) !=
+                UdpDecryptStatus.Success)
+                throw new InvalidDataException("Received an unauthenticated or replayed server UDP record.");
+            datagram = plaintext;
+        }
         if (datagram.Length < 8 ||
             BinaryPrimitives.ReadInt32LittleEndian(datagram) != datagram.Length - sizeof(int) ||
             BinaryPrimitives.ReadInt32LittleEndian(datagram.AsSpan(sizeof(int))) != (int)ServerPacket.BatchedPacket)

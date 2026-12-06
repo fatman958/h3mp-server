@@ -30,9 +30,11 @@ The egg disables the stdin admin console; use the panel to stop/restart the serv
 The installer requires `SOURCE_SHA256` and rejects mutable branch URLs. Use a commit-SHA or release-tag
 archive and verify its downloaded ZIP checksum before installing.
 
-Set **Join password** only for deployments whose client supports the password-aware
-`welcomeReceived` handshake. The server will reject joins that omit or mismatch the configured
-password. Leave it blank only for compatibility with the unmodified vanilla H3MP client.
+Secure UDP is required by default. Set **Join password** to a unique, high-entropy secret of at
+least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. The server refuses to
+start without it. Keep **Require secure UDP** enabled; disabling it permits insecure legacy clients
+and raw plaintext UDP. Only UDP gameplay datagrams are encrypted; TCP gameplay traffic remains
+plaintext.
 Index-server connections use TLS by default; only set **Allow legacy plaintext index connection**
 to `true` for an explicitly known legacy server.
 
@@ -42,7 +44,7 @@ spaces), because Pterodactyl's startup command is shell-split.
 To list the server in H3MP's public browser, set **List on H3MP server browser** to `true`. Then set
 the optional **Server browser password** in the egg's startup variables; leave it blank for no
 browser password. It is enforced only for joins made through that browser. Direct-IP connections
-bypass the index server and are not password-protected. The server makes an outbound TCP connection
+use the separate secure transport secret. The server makes an outbound TCP connection
 to the configured index server; the allocated game port must still accept inbound TCP and UDP.
 
 The server does not select or load an H3VR world. Players should choose the same scene and instance

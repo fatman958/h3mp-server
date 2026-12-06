@@ -150,6 +150,14 @@ public sealed class GameServer
 
     public void Start()
     {
+        if (Config.UdpEncryptionRequired &&
+            (string.IsNullOrEmpty(Config.JoinPassword) ||
+             System.Text.Encoding.UTF8.GetByteCount(Config.JoinPassword) < 16 ||
+             !Config.JoinChallengeEnabled))
+            throw new InvalidOperationException(
+                "Secure UDP is required by default. Configure JoinPassword with at least 16 UTF-8 bytes and keep JoinChallengeEnabled=true. " +
+                "Set UdpEncryptionRequired=false only to allow insecure legacy clients.");
+
         if (!IPAddress.TryParse(Config.ListenAddress, out var listen))
             throw new ArgumentException($"ListenAddress \"{Config.ListenAddress}\" is not an IP address.");
         bool v6 = listen.AddressFamily == AddressFamily.InterNetworkV6;
@@ -173,6 +181,7 @@ public sealed class GameServer
                  $"packetPayloads={(Config.LogPacketPayloads ? "enabled" : "disabled")}.");
         Log.Info($"Protocol target: H3MP {ProtocolCompatibility.TargetH3mpVersion} " +
                  $"({Enum.GetValues<ClientPackets>().Length} client and {Enum.GetValues<ServerPackets>().Length} server packet IDs; client version is not negotiated).");
+        Log.Info($"UDP transport security: {(Config.UdpEncryptionRequired ? "required" : "legacy-compatible (insecure clients allowed)")}");
 
         _tasks.Add(Task.Run(RunLoopAsync));
         _tasks.Add(Task.Run(AcceptLoopAsync));
@@ -551,29 +560,118 @@ public sealed class GameServer
 
     private void OnUdpDatagram(byte[] data, IPEndPoint ep)
     {
-        // Client -> server UDP datagram: [int32 clientId][int32 payloadLen][payload]
-        // The very first datagram (just the 4-byte id) is how the client announces its UDP endpoint.
+        // Secure client -> server UDP: [int32 clientId][authenticated encrypted record].
+        // Legacy framing is accepted only when UdpEncryptionRequired is explicitly disabled.
         if (data.Length < 4) { RecordUdpDrop("short_header", ep); return; }
+        if (data.Length > UdpMtu) { RecordUdpDrop("oversized_datagram", ep); return; }
         int id = BinaryPrimitives.ReadInt32LittleEndian(data);
         if (id <= 0 || id >= _slots.Length) { RecordUdpDrop("invalid_client_id", ep); return; }
         var conn = _slots[id];
         if (conn == null || conn.Closed) { RecordUdpDrop("unknown_client", ep); return; }
 
-        if (conn.UdpEndPoint == null)
+        if (conn.Player == null)
         {
-            // Hardening vs. upstream: only accept the binding from the same IP as the TCP connection,
-            // so a third party can't claim another client's UDP slot by guessing its ID.
-            if (!BanList.Norm(ep.Address).Equals(conn.RemoteAddress)) { RecordUdpDrop("endpoint_ip_mismatch", ep); return; }
-            conn.UdpEndPoint = ep;
-            Log.Debug($"UDP bound for client {id} at {ep}");
+            if (!Config.UdpEncryptionRequired && conn.UdpCrypto == null && data.Length == sizeof(int))
+            {
+                if (!BanList.Norm(ep.Address).Equals(conn.RemoteAddress))
+                {
+                    RecordUdpDrop("endpoint_ip_mismatch", ep);
+                    return;
+                }
+                if (conn.UdpEndPoint == null)
+                {
+                    conn.UdpEndPoint = ep;
+                    Log.Debug($"UDP bound for legacy client {id} at {ep} before TCP handshake.");
+                }
+                else if (!conn.UdpEndPoint.Equals(ep))
+                    RecordUdpDrop("endpoint_mismatch", ep);
+                return;
+            }
+            RecordUdpDrop("pre_handshake", ep);
             return;
         }
-        if (!conn.UdpEndPoint.Equals(ep)) { RecordUdpDrop("endpoint_mismatch", ep); return; }
-        if (data.Length < 8) { RecordUdpDrop("short_payload_header", ep); return; }
+        byte[] payload;
+        if (conn.UdpCrypto != null)
+        {
+            if (conn.UdpEndPoint != null && !conn.UdpEndPoint.Equals(ep))
+            {
+                RecordUdpDrop("endpoint_mismatch", ep);
+                return;
+            }
+            if (data.Length <= sizeof(int))
+            {
+                RecordUdpDrop("short_secure_record", ep);
+                return;
+            }
+            UdpDecryptStatus status = conn.UdpCrypto.TryDecryptClientDatagram(id, data.AsSpan(sizeof(int)).ToArray(), out payload);
+            if (status != UdpDecryptStatus.Success)
+            {
+                RecordUdpDrop(status switch
+                {
+                    UdpDecryptStatus.Replay => "secure_replay",
+                    UdpDecryptStatus.AuthenticationFailed => "secure_authentication",
+                    _ => "secure_malformed",
+                }, ep);
+                return;
+            }
+        }
+        else
+        {
+            if (Config.UdpEncryptionRequired)
+            {
+                RecordUdpDrop("secure_transport_required", ep);
+                return;
+            }
+            if (data.Length == sizeof(int))
+            {
+                if (!BanList.Norm(ep.Address).Equals(conn.RemoteAddress))
+                {
+                    RecordUdpDrop("endpoint_ip_mismatch", ep);
+                    return;
+                }
+                if (conn.UdpEndPoint == null)
+                {
+                    conn.UdpEndPoint = ep;
+                    Log.Debug($"UDP bound for legacy client {id} at {ep}");
+                }
+                else if (!conn.UdpEndPoint.Equals(ep))
+                    RecordUdpDrop("endpoint_mismatch", ep);
+                return;
+            }
+            if (conn.UdpEndPoint != null && !conn.UdpEndPoint.Equals(ep))
+            {
+                RecordUdpDrop("endpoint_mismatch", ep);
+                return;
+            }
+            if (data.Length < 8) { RecordUdpDrop("short_payload_header", ep); return; }
+            int legacyLength = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4));
+            if (legacyLength <= 0 || legacyLength != data.Length - 8)
+            {
+                RecordUdpDrop("invalid_payload_length", ep);
+                return;
+            }
+            payload = data.AsSpan(sizeof(int), data.Length - sizeof(int)).ToArray();
+        }
 
-        int len = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4));
-        if (len <= 0 || len != data.Length - 8) { RecordUdpDrop("invalid_payload_length", ep); return; }
-        byte[] payload = data.AsSpan(8, len).ToArray();
+        if (conn.UdpEndPoint == null)
+        {
+            if (!BanList.Norm(ep.Address).Equals(conn.RemoteAddress))
+            {
+                RecordUdpDrop("endpoint_ip_mismatch", ep);
+                return;
+            }
+            conn.UdpEndPoint = ep;
+            Log.Debug($"UDP bound for client {id} at {ep} (authenticated={conn.UdpCrypto != null})");
+        }
+
+        if (payload.Length < sizeof(int)) { RecordUdpDrop("short_payload_header", ep); return; }
+        int len = BinaryPrimitives.ReadInt32LittleEndian(payload);
+        if (len <= 0 || len != payload.Length - sizeof(int))
+        {
+            RecordUdpDrop("invalid_payload_length", ep);
+            return;
+        }
+        payload = payload.AsSpan(sizeof(int), len).ToArray();
         if (Config.UdpReplayWindowSeconds > 0)
         {
             string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload));
@@ -1225,7 +1323,8 @@ public sealed class GameServer
         if (q.Count == 0) return;
         if (c.UdpEndPoint == null || _udp == null) { q.Clear(); return; }
 
-        // Server -> client UDP datagram: [int32 len][int32 batchedPacket][ ([int32 len][payload])... ]
+        // Server -> client UDP datagram: [int32 len][int32 batchedPacket][ ([int32 len][payload])... ],
+        // wrapped in an authenticated encrypted record when the connection negotiated secure UDP.
         int i = 0;
         while (i < q.Count)
         {
@@ -1234,9 +1333,16 @@ public sealed class GameServer
             while (j < q.Count)
             {
                 int size = q[j].Framed.Length;
-                if (j > i && total + size > UdpMtu) break;
+                int securityOverhead = c.UdpCrypto == null ? 0 : UdpSessionCrypto.MaxOverhead;
+                if (4 + total + size + securityOverhead > UdpMtu) break;
                 total += size;
                 j++;
+            }
+            if (j == i)
+            {
+                Interlocked.Increment(ref _udpSendQueueDrops);
+                i++;
+                continue;
             }
 
             var datagram = new byte[4 + total];
@@ -1249,7 +1355,10 @@ public sealed class GameServer
                 off += q[k].Framed.Length;
             }
 
-            try { _udp.Send(datagram, datagram.Length, c.UdpEndPoint); }
+            byte[] outgoing = c.UdpCrypto == null
+                ? datagram
+                : c.UdpCrypto.EncryptServerDatagram(c.Id, datagram);
+            try { _udp.Send(outgoing, outgoing.Length, c.UdpEndPoint); }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
             {
                 Log.Debug($"UDP send to client {c.Id} failed: {ex.Message}");

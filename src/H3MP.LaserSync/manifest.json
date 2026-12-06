@@ -1,8 +1,8 @@
 {
   "name": "H3MP_LaserSync",
-  "version_number": "0.1.0",
+  "version_number": "0.2.0",
   "website_url": "https://github.com/fatman958/h3mp-server",
-  "description": "Synchronizes H3VR laser/light attachment settings using H3MP tracked items.",
+  "description": "Adds authenticated encrypted UDP and H3VR laser/light synchronization to H3MP clients.",
   "dependencies": [
     "VIP-H3MP-1.14.1"
   ]

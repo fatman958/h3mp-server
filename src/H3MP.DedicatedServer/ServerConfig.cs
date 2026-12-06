@@ -64,10 +64,12 @@ public sealed class ServerConfig
     public int IndexServerPort { get; set; } = 7862;
     /// <summary>Optional password used to protect joins through the H3MP server browser.</summary>
     public string? IndexServerPassword { get; set; }
-    /// <summary>Optional password required by direct-IP game clients in welcomeReceived. Leave empty to preserve vanilla compatibility.</summary>
+    /// <summary>Shared secret required by secure clients and used to derive per-connection transport keys.</summary>
     public string? JoinPassword { get; set; }
     /// <summary>Require H3MPV2 clients to prove JoinPassword with a per-connection challenge.</summary>
     public bool JoinChallengeEnabled { get; set; } = true;
+    /// <summary>Require authenticated, encrypted UDP from clients advertising H3MP-UDP-1.</summary>
+    public bool UdpEncryptionRequired { get; set; } = true;
     /// <summary>Reject exact repeated UDP payloads seen within this many seconds; 0 disables replay screening.</summary>
     public int UdpReplayWindowSeconds { get; set; }
     /// <summary>Use TLS when connecting to the H3MP index server.</summary>

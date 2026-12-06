@@ -10,6 +10,7 @@ using System.Net.Sockets;
 using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
+using H3MP.DedicatedServer.Net;
 
 namespace H3MP.Networking
 {
@@ -17,6 +18,8 @@ namespace H3MP.Networking
     {
         public static void Welcome(Packet packet)
         {
+            Mod.JoinChallenge = "";
+            Mod.UdpCrypto = null;
             string msg = packet.ReadString();
             int ID = packet.ReadInt();
             Client.singleton.SetTickRate(packet.ReadByte());

@@ -7,7 +7,7 @@
   "exported_at": "2026-12-06T14:35:06+00:00",
   "name": "H3MP Dedicated Server",
   "author": "maintainer@h3mp-server.invalid",
-  "description": "Standalone .NET 8 dedicated server for the H3MP mod. Optional public index-server listing and browser password. Allocate the game port for both TCP and UDP.",
+  "description": "Standalone .NET 8 dedicated server for H3MP. Secure UDP is required by default; configure a high-entropy join password. Allocate the game port for both TCP and UDP.",
   "features": null,
   "docker_images": {
     "Pterodactyl Debian (self-contained .NET 8)": "ghcr.io/pterodactyl/yolks:debian"
@@ -30,7 +30,7 @@
   "variables": [
     {
       "name": "Server password (browser joins)",
-      "description": "Optional password for H3MP public-browser joins. Requires List on H3MP server browser = true; leave blank for no password. Direct-IP joins are not password-protected.",
+      "description": "Optional password for H3MP public-browser joins. Requires List on H3MP server browser = true; leave blank for no browser password. Direct joins use the separate secure transport secret.",
       "env_variable": "SERVER_PASSWORD",
       "default_value": "",
       "user_viewable": true,
@@ -40,12 +40,22 @@
     },
     {
       "name": "Join password",
-      "description": "Optional direct-IP join password. Requires a compatible client to append the password to welcomeReceived.",
+      "description": "Required when secure UDP is enabled (default). Use a high-entropy secret of at least 16 UTF-8 bytes and set it in every H3MPV2 client. Leave blank only for explicit legacy mode.",
       "env_variable": "JOIN_PASSWORD",
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "nullable|string|max:1024",
+      "rules": "nullable|string|min:16|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Require secure UDP",
+      "description": "Require negotiated authenticated and encrypted UDP. Disable only to allow insecure legacy clients.",
+      "env_variable": "UDP_ENCRYPTION_REQUIRED",
+      "default_value": "true",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
       "field_type": "text"
     },
     {

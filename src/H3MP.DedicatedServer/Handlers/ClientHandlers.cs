@@ -116,9 +116,23 @@ internal sealed class ClientHandlers
         int color = p.ReadInt();
 
         string? joinPassword = s.Config.JoinPassword;
+        bool passwordVerified = string.IsNullOrEmpty(joinPassword);
         if (!string.IsNullOrEmpty(joinPassword))
         {
-            string presented = ReadBounded(p, 1024, "joinPassword");
+            if (p.UnreadLength < sizeof(int))
+            {
+                s.Log.Warn($"Client {c.Id} omitted the required join-password proof.");
+                s.Disconnect(c, "missing join password");
+                return;
+            }
+            string presented;
+            try { presented = ReadBounded(p, 1024, "joinPassword"); }
+            catch (ProtocolException)
+            {
+                s.Log.Warn($"Client {c.Id} sent a malformed join-password proof.");
+                s.Disconnect(c, "invalid join password");
+                return;
+            }
             bool valid;
             if (s.Config.JoinChallengeEnabled)
             {
@@ -143,11 +157,45 @@ internal sealed class ClientHandlers
             if (!valid)
             {
                 s.Log.Warn($"Client {c.Id} supplied an invalid join password.");
-                s.DisconnectAddress(c.RemoteAddress, "invalid join password");
+                s.Disconnect(c, "invalid join password");
                 return;
             }
+            passwordVerified = true;
+        }
+
+        bool secureUdp = false;
+        if (p.UnreadLength > 0)
+        {
+            string capability = ReadBounded(p, 64, "transport capability");
+            if (capability != UdpSessionCrypto.Capability)
+                throw new ProtocolException($"unsupported transport capability \"{capability}\".");
+            secureUdp = true;
         }
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in welcomeReceived.");
+
+        if (s.Config.UdpEncryptionRequired && !secureUdp)
+        {
+            s.Log.Warn($"Client {c.Id} does not support required authenticated UDP.");
+            s.Disconnect(c, "secure UDP is required; update the H3MP client extension");
+            return;
+        }
+        if (secureUdp)
+        {
+            if (!passwordVerified || string.IsNullOrEmpty(joinPassword) ||
+                !s.Config.JoinChallengeEnabled || c.JoinChallenge == null)
+            {
+                s.Log.Warn($"Client {c.Id} advertised secure UDP without a verified challenge proof.");
+                s.Disconnect(c, "secure UDP negotiation failed");
+                return;
+            }
+            if (System.Text.Encoding.UTF8.GetByteCount(joinPassword) < 16)
+            {
+                s.Log.Warn($"Client {c.Id} attempted secure UDP with a join password shorter than 16 UTF-8 bytes.");
+                s.Disconnect(c, "secure UDP requires a stronger join password");
+                return;
+            }
+            c.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, c.JoinChallenge);
+        }
 
         if (claimedId != c.Id)
             s.Log.Warn($"Client in slot {c.Id} claims ID {claimedId}; using {c.Id}.");

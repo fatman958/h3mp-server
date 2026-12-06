@@ -5,10 +5,14 @@ setting of vanilla `LaserLightAttachment` objects using H3MP's existing tracked-
 H3VR renders the beam locally from the tracked attachment; no separate beam is spawned.
 H3MP itself already handles `LaserPointer` and `LAM` attachments.
 
-Version 0.2.0 also patches H3MP's `ClientSend.WelcomeReceived` method. Set the BepInEx config
-key `Security.JoinPassword` to the same value as the server's `JoinPassword` or `JOIN_PASSWORD`
-environment variable. The plugin then sends the password in the H3MP welcome packet and leaves
-the original packet unchanged when no password is configured.
+The plugin also patches H3MP's challenge handshake and UDP transport. Set `Security.JoinPassword`
+to the same high-entropy secret (at least 16 UTF-8 bytes) as the server's `JoinPassword` or
+`JOIN_PASSWORD` environment variable. The extension advertises the secure UDP capability, derives
+directional keys, encrypts/authenticates datagrams, applies replay protection, and reduces batch
+sizes for the encrypted MTU. When no password is configured, the original client behavior remains;
+the server must explicitly allow insecure legacy UDP for that client.
+
+Game TCP traffic is still unencrypted; only the UDP transport is protected.
 
 All players who use these attachments must install the plugin in their r2modman profile. Players
 without it cannot see the additional state. This plugin does not add support for every other laser

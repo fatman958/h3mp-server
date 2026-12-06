@@ -1,4 +1,5 @@
 ﻿using FistVR;
+using H3MP.DedicatedServer.Net;
 using H3MP.Tracking;
 using System;
 using System.Collections.Generic;
@@ -346,6 +347,21 @@ namespace H3MP.Networking
             {
                 try
                 {
+                    if (Mod.UdpCrypto != null)
+                    {
+                        if (socket != null)
+                        {
+                            byte[] datagram = Mod.UdpCrypto.EncryptClientDatagram(
+                                singleton.ID, packet.ToArray());
+                            if (datagram.Length > 1300)
+                            {
+                                Mod.LogWarning("Dropped UDP packet that exceeds the encrypted MTU.");
+                                return;
+                            }
+                            socket.BeginSend(datagram, datagram.Length, null, null);
+                        }
+                        return;
+                    }
                     packet.InsertInt(singleton.ID);
                     if(socket != null)
                     {
@@ -384,6 +400,14 @@ namespace H3MP.Networking
 
             public void HandleData(byte[] data)
             {
+                if (Mod.UdpCrypto != null)
+                {
+                    byte[] plaintext;
+                    if (Mod.UdpCrypto.TryDecryptServerDatagram(
+                            singleton.ID, data, out plaintext) != UdpDecryptStatus.Success)
+                        return;
+                    data = plaintext;
+                }
                 using(Packet prePacket = new Packet(data))
                 {
                     int packetLength = prePacket.ReadInt();

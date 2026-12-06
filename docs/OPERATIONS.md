@@ -11,7 +11,8 @@
 | `LogRetentionDays` | `30` | delete timestamped logs older than this age; `0` disables age cleanup |
 | `LogMaxFiles` | `100` | retain at most this many timestamped log files; `0` disables count cleanup |
 | `LaserRelayEnabled` | `true` | observe H3MPV2 laser attachment updates and expose laser metrics |
-| `UdpReplayWindowSeconds` | `0` | opt-in exact-UDP-payload replay suppression window |
+| `UdpEncryptionRequired` | `true` | require authenticated encrypted UDP; set `false` only to allow insecure legacy clients |
+| `UdpReplayWindowSeconds` | `0` | extra exact-payload replay suppression for legacy plaintext UDP; secure UDP has sequence-window replay protection |
 | `BanFile` | `bans.txt` | one IP per line, `#` comments; rewritten by `ban`/`unban` (comments are lost on rewrite) |
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
 | `MaxConnectsPerIpPerMinute` | 30 | new connections per source IP per minute, 0 = off |
@@ -22,7 +23,8 @@
 | `IndexServerAddress` | `h3mp.tommysoucy.vip` | H3MP index-server hostname or IP |
 | `IndexServerPort` | 7862 | H3MP index-server TCP port |
 | `IndexServerPassword` | empty | optional password for browser joins |
-| `JoinPassword` | empty | optional direct-IP join password; compatible clients append it to `welcomeReceived` |
+| `JoinPassword` | empty | secure UDP shared secret; required with at least 16 UTF-8 bytes when `UdpEncryptionRequired` is true |
+| `JoinChallengeEnabled` | `true` | per-connection password challenge; must remain enabled for secure UDP |
 | `IndexServerTlsEnabled` | `true` | use TLS 1.2/1.3 with certificate validation for index-server connections |
 | `IndexServerTlsName` | empty | optional TLS certificate hostname override |
 | `IndexServerAllowPlaintext` | `false` | explicit legacy-only escape hatch for non-TLS index servers |
@@ -30,10 +32,16 @@
 | `MetricsPort` | 0 | optional HTTP port for `/metrics` and `/healthz`; 0 = disabled |
 
 CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, plus the existing options.
-The Pterodactyl egg exposes `INDEX_SERVER_ENABLED`, `INDEX_SERVER_ADDRESS`, `INDEX_SERVER_PORT`, and
-`SERVER_PASSWORD`. For manual installs, use the equivalent `Config.json` keys. The optional password
+The Pterodactyl egg exposes `INDEX_SERVER_ENABLED`, `INDEX_SERVER_ADDRESS`, `INDEX_SERVER_PORT`,
+`SERVER_PASSWORD`, `JOIN_PASSWORD`, and `UDP_ENCRYPTION_REQUIRED`. Secure UDP is enabled by default,
+so configure a high-entropy `JOIN_PASSWORD` (at least 16 UTF-8 bytes) before starting. Set
+`UDP_ENCRYPTION_REQUIRED=false` only when intentionally allowing legacy plaintext UDP clients.
+For manual installs, use the equivalent `Config.json` keys. The optional browser password
 is SHA-256 hashed for H3MP's index protocol; choose a unique password because that protocol does not
 encrypt the hash in transit.
+The game UDP transport uses authenticated encryption with per-connection directional keys and
+sequence-based replay protection. H3MP game TCP traffic remains unencrypted; this setting does not
+provide end-to-end encryption for the entire game session.
 Players behind one NAT share an IP: raise `MaxConnectionsPerIp` if a household needs more than 4 slots.
 The internal dispatch queue is bounded (256 work items / 64 MiB of queued network payload): TCP
 readers backpressure when full, while excess UDP datagrams are dropped and counted in metrics.

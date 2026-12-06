@@ -140,15 +140,23 @@ namespace H3MP.Tracking
 
 namespace H3MP.Networking
 {
-    public enum ClientPackets { welcomeReceived = 1 }
+    public enum ClientPackets { welcomeReceived = 1, batchedPacket = 2 }
 
     public sealed class Packet : IDisposable
     {
         public Packet(int id) { }
+        public int readPos;
         public void Write(int value) { }
         public void Write(string value) { }
+        public void Write(byte[] value) { }
+        public void WriteLength() { }
+        public int Length() => 0;
+        public byte[] ToArray() => new byte[0];
         public int UnreadLength() => 0;
         public int ReadInt() => 0;
+        public byte ReadByte() => 0;
+        public bool ReadBool() => false;
+        public float ReadFloat() => 0;
         public string ReadString() => "";
         public void Dispose() { }
     }
@@ -162,10 +170,19 @@ namespace H3MP.Networking
     {
         public static Client singleton { get; } = new Client();
         public int ID;
+        public UDP udp = new UDP();
+
+        public sealed class UDP
+        {
+            public System.Net.Sockets.UdpClient socket;
+            public void SendData(Packet packet) { }
+            public void HandleData(byte[] data) { }
+        }
     }
 
     public static class ClientSend
     {
+        public static Dictionary<object, byte[]> queuedPackets = new Dictionary<object, byte[]>();
         public static void SendTCPData(Packet packet) { }
         public static void WelcomeReceived() { }
     }

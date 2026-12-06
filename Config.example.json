@@ -28,6 +28,7 @@
   "IndexServerPassword": null,
   "JoinPassword": null,
   "JoinChallengeEnabled": true,
+  "UdpEncryptionRequired": true,
   "UdpReplayWindowSeconds": 0,
   "IndexServerTlsEnabled": true,
   "IndexServerTlsName": null,

@@ -1,4 +1,5 @@
 using FistVR;
+using H3MP.DedicatedServer.Net;
 using H3MP.Tracking;
 using System;
 using System.Collections.Generic;
@@ -82,7 +83,7 @@ namespace H3MP.Networking
                 queuedPackets.Clear();
             }
 
-            const int mtu = 1300;
+            int mtu = Mod.UdpCrypto != null ? 1216 : 1300;
             
             Packet batchedPacket = new Packet((int) ClientPackets.batchedPacket);
             
@@ -139,6 +140,8 @@ namespace H3MP.Networking
                                     System.Text.Encoding.UTF8.GetBytes(Mod.JoinChallenge));
                                 packet.Write(Convert.ToBase64String(proof));
                             }
+                            Mod.UdpCrypto = UdpSessionCrypto.Derive(joinPassword, Mod.JoinChallenge);
+                            packet.Write(UdpSessionCrypto.Capability);
                         }
                         else
                         {

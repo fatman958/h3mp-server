@@ -7,16 +7,19 @@ using BepInEx.Configuration;
 using H3MP;
 using H3MP.Networking;
 using H3MP.Tracking;
+using H3MP.DedicatedServer.Net;
 
 namespace H3MP.LaserSync
 {
-    [BepInPlugin("fatman958.h3mp.lasersync", "H3MP Laser Sync", "0.2.0")]
+    [BepInPlugin("fatman958.h3mp.lasersync", "H3MP Laser Sync", "0.3.0")]
     [BepInDependency("VIP.TommySoucy.H3MP", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class LaserSyncPlugin : BaseUnityPlugin
     {
         internal static LaserSyncPlugin Instance;
         private ConfigEntry<string> joinPassword;
         private static string joinChallenge = "";
+        private static UdpSessionCrypto udpCrypto;
+        private const int UdpMtu = 1300;
         private static readonly Dictionary<TrackedItem, AttachmentSync> attachments =
             new Dictionary<TrackedItem, AttachmentSync>();
         private Harmony harmony;
@@ -41,18 +44,44 @@ namespace H3MP.LaserSync
         [HarmonyPatch(typeof(ClientHandle), "Welcome")]
         private static class WelcomeChallengePatch
         {
-            private static void Postfix(Packet packet)
+            private static void Prefix(Packet packet)
             {
-                // The upstream welcome handler leaves trailing challenge/spectator fields unread.
-                if (packet.UnreadLength() <= 0) return;
-                int spectatorCount = packet.ReadInt();
-                for (int i = 0; i < spectatorCount; i++)
+                joinChallenge = "";
+                udpCrypto = null;
+                int originalReadPos = packet.readPos;
+                try
                 {
-                    if (packet.UnreadLength() <= 0) return;
+                    packet.ReadString();
                     packet.ReadInt();
+                    packet.ReadByte();
+                    packet.ReadBool();
+                    packet.ReadInt();
+                    packet.ReadInt();
+                    packet.ReadBool();
+                    int healthCount = packet.ReadInt();
+                    for (int i = 0; i < healthCount; i++)
+                    {
+                        packet.ReadString();
+                        int instanceCount = packet.ReadInt();
+                        for (int j = 0; j < instanceCount; j++)
+                        {
+                            packet.ReadInt();
+                            packet.ReadFloat();
+                            packet.ReadInt();
+                        }
+                    }
+                    int customCount = packet.ReadInt();
+                    for (int i = 0; i < customCount; i++)
+                    {
+                        packet.ReadString();
+                        packet.ReadInt();
+                    }
+                    int spectatorCount = packet.ReadInt();
+                    for (int i = 0; i < spectatorCount; i++) packet.ReadInt();
+                    if (packet.UnreadLength() > 0)
+                        joinChallenge = packet.ReadString();
                 }
-                if (packet.UnreadLength() > 0)
-                    joinChallenge = packet.ReadString();
+                finally { packet.readPos = originalReadPos; }
             }
         }
 
@@ -84,6 +113,8 @@ namespace H3MP.LaserSync
                                 packet.Write(Convert.ToBase64String(hmac.ComputeHash(
                                     System.Text.Encoding.UTF8.GetBytes(joinChallenge))));
                             }
+                            udpCrypto = UdpSessionCrypto.Derive(password, joinChallenge);
+                            packet.Write(UdpSessionCrypto.Capability);
                         }
                         else
                         {
@@ -98,6 +129,97 @@ namespace H3MP.LaserSync
                 {
                     Instance.Logger.LogWarning("Could not send the password-aware welcome: " + ex.Message);
                     return false;
+                }
+            }
+
+            [HarmonyPatch(typeof(Client.UDP), "SendData")]
+            private static class SecureUdpSendPatch
+            {
+                private static bool Prefix(Packet packet, Client.UDP __instance)
+                {
+                    if (udpCrypto == null) return true;
+                    try
+                    {
+                        if (__instance.socket == null) return false;
+                        byte[] datagram = udpCrypto.EncryptClientDatagram(
+                            Client.singleton.ID, packet.ToArray());
+                        if (datagram.Length > UdpMtu)
+                        {
+                            Instance.Logger.LogWarning("Dropped a UDP packet that exceeds the encrypted MTU.");
+                            return false;
+                        }
+                        __instance.socket.BeginSend(datagram, datagram.Length, null, null);
+                    }
+                    catch (Exception ex)
+                    {
+                        Instance.Logger.LogWarning("Could not send authenticated UDP data: " + ex.Message);
+                    }
+                    return false;
+                }
+            }
+
+            [HarmonyPatch(typeof(ClientSend), "SendBatchedPackets")]
+            private static class SecureUdpBatchPatch
+            {
+                private static bool Prefix()
+                {
+                    if (udpCrypto == null) return true;
+
+                    var packets = new List<byte[]>();
+                    lock (ClientSend.queuedPackets)
+                    {
+                        packets.AddRange(ClientSend.queuedPackets.Values);
+                        ClientSend.queuedPackets.Clear();
+                    }
+
+                    const int maxBatchContent = UdpMtu - sizeof(int) - UdpSessionCrypto.MaxOverhead - sizeof(int);
+                    Packet batch = new Packet((int)ClientPackets.batchedPacket);
+                    foreach (byte[] packet in packets)
+                    {
+                        if (batch.Length() + packet.Length > maxBatchContent)
+                        {
+                            if (batch.Length() > sizeof(int))
+                            {
+                                batch.WriteLength();
+                                Client.singleton.udp.SendData(batch);
+                                batch.Dispose();
+                                batch = new Packet((int)ClientPackets.batchedPacket);
+                            }
+                            if (batch.Length() + packet.Length > maxBatchContent)
+                            {
+                                Instance.Logger.LogWarning("Dropped a batched UDP packet that exceeds the encrypted MTU.");
+                                continue;
+                            }
+                        }
+                        batch.Write(packet);
+                    }
+
+                    if (batch.Length() > sizeof(int))
+                    {
+                        batch.WriteLength();
+                        Client.singleton.udp.SendData(batch);
+                    }
+                    batch.Dispose();
+                    return false;
+                }
+            }
+
+            [HarmonyPatch(typeof(Client.UDP), "HandleData")]
+            private static class SecureUdpReceivePatch
+            {
+                private static bool Prefix(ref byte[] data)
+                {
+                    if (udpCrypto == null) return true;
+                    byte[] plaintext;
+                    if (udpCrypto.TryDecryptServerDatagram(Client.singleton.ID, data, out plaintext) !=
+                        UdpDecryptStatus.Success)
+                    {
+                        if (Instance != null)
+                            Instance.Logger.LogWarning("Dropped unauthenticated or replayed server UDP data.");
+                        return false;
+                    }
+                    data = plaintext;
+                    return true;
                 }
             }
         }
