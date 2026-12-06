@@ -72,7 +72,7 @@
       "name": "Server source ZIP URL",
       "description": "Direct HTTPS source ZIP URL. Must pin a tagged or commit archive; mutable branch URLs are rejected.",
       "env_variable": "SOURCE_URL",
-      "default_value": "https://github.com/fatman958/h3mp-server/archive/5d6ec2c47b066d8ea41b07ba704799cab8625fe9.zip",
+      "default_value": "https://github.com/fatman958/h3mp-server/archive/22904c032ef47127f9e75960508e3f5eb72c5249.zip",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|url",
