@@ -828,8 +828,10 @@ try
                   metricsBody.Contains("h3mp_object_sync_waiters 0") &&
                   metricsBody.Contains("h3mp_passthrough_packets_total") &&
                   metricsBody.Contains("h3mp_object_controller_routed_packets_total") &&
-                  metricsBody.Contains("h3mp_udp_send_queue_drops_total"),
-                  "metrics endpoint includes object sync, controller routing, passthrough, and UDP queue diagnostics");
+                  metricsBody.Contains("h3mp_udp_send_queue_drops_total") &&
+                  metricsBody.Contains("h3mp_laser_updates_total") &&
+                  metricsBody.Contains("h3mp_laser_invalid_states_total"),
+                  "metrics endpoint includes object sync, controller routing, passthrough, UDP queue, and laser diagnostics");
             var missing = await http.GetAsync($"http://127.0.0.1:{metricsPort}/missing");
             Check(missing.StatusCode == System.Net.HttpStatusCode.NotFound,
                   "unknown metrics paths return 404 rather than server metrics");
@@ -926,6 +928,16 @@ try
               new FileInfo(rotationPath + ".1").Length > 10 * 1024 * 1024,
               "a run exceeding 10 MB rotates to its own backup without affecting other runs");
         rotationLog.Dispose();
+
+        string retentionBase = Path.Combine(logDir, "retention.log");
+        var oldLog = new FileInfo(Path.Combine(logDir, "retention-2020-01-01_00-00-00-000.log"));
+        oldLog.Create().Dispose();
+        oldLog.LastWriteTimeUtc = DateTime.UtcNow.AddDays(-30);
+        var retentionLog = new Logger { Sink = _ => { }, Min = LogLevel.Trace };
+        retentionLog.OpenFile(retentionBase, 1, 100);
+        Check(!oldLog.Exists,
+              "opening a log enforces configured age retention");
+        retentionLog.Dispose();
 
         string banPath = Path.Combine(logDir, "bans.txt");
         File.WriteAllText(banPath, "# comment\n10.1.2.3\n::ffff:10.9.9.9  # mapped form\nnot-an-ip\n");

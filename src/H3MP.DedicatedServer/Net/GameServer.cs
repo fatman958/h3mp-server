@@ -64,6 +64,8 @@ public sealed class GameServer
     private int _rejectedSinceSweep;
     private long _udpQueueDrops;
     private long _udpSendQueueDrops;
+    private long _laserUpdates;
+    private long _laserInvalidStates;
 
     private readonly record struct LoopWork(Action Action, int NetworkBytes);
 
@@ -386,6 +388,12 @@ public sealed class GameServer
         sb.AppendLine("# HELP h3mp_udp_send_queue_drops_total UDP packets dropped because a client's outbound queue is full.");
         sb.AppendLine("# TYPE h3mp_udp_send_queue_drops_total counter");
         sb.AppendLine($"h3mp_udp_send_queue_drops_total {Interlocked.Read(ref _udpSendQueueDrops)}");
+        sb.AppendLine("# HELP h3mp_laser_updates_total H3MPV2 laser attachment updates observed.");
+        sb.AppendLine("# TYPE h3mp_laser_updates_total counter");
+        sb.AppendLine($"h3mp_laser_updates_total {Interlocked.Read(ref _laserUpdates)}");
+        sb.AppendLine("# HELP h3mp_laser_invalid_states_total Invalid H3MPV2 laser states observed.");
+        sb.AppendLine("# TYPE h3mp_laser_invalid_states_total counter");
+        sb.AppendLine($"h3mp_laser_invalid_states_total {Interlocked.Read(ref _laserInvalidStates)}");
         sb.AppendLine("# HELP h3mp_unhandled_packets_total Unhandled client packet occurrences.");
         sb.AppendLine("# TYPE h3mp_unhandled_packets_total counter");
         foreach (var pair in _unhandled)
@@ -932,6 +940,7 @@ public sealed class GameServer
             }
 
             byte[] fullObject = body.AsSpan(1).ToArray();
+            if (!RecordLaserState(fullObject, conn.Id)) return;
             if (!Objects.CanStore(trackedId, fullObject.Length, Config.MaxTrackedObjects, Config.MaxObjectCacheBytes))
             {
                 Log.Debug($"Ignoring object sync snapshot that exceeds cache limits id={trackedId} source={conn.Id}.");
@@ -960,6 +969,7 @@ public sealed class GameServer
 
             int trackedId = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(idOffset));
             if (!OwnsObject(conn, trackedId, packet)) return;
+            if (!RecordLaserState(body, conn.Id)) return;
 
         }
 
@@ -982,6 +992,29 @@ public sealed class GameServer
         }
 
         TryPassthrough(conn, (int)packet, p);
+    }
+
+    private bool RecordLaserState(ReadOnlySpan<byte> data, int clientId)
+    {
+        if (!Config.LaserRelayEnabled) return true;
+        for (int offset = 0; offset + 16 <= data.Length; offset++)
+        {
+            if (data[offset] != (byte)'H' || data[offset + 1] != (byte)'L' ||
+                data[offset + 2] != (byte)'S') continue;
+            Interlocked.Increment(ref _laserUpdates);
+            byte version = data[offset + 3];
+            int setting = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset + 4));
+            int color = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset + 8));
+            int zero = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset + 12));
+            if (version != 1 || setting < 0 || color < 0 || zero < 0)
+            {
+                Interlocked.Increment(ref _laserInvalidStates);
+                Log.Warn($"Rejected invalid laser state in tracked update client={clientId} version={version}.");
+                return false;
+            }
+            return true;
+        }
+        return true;
     }
 
     private void HandleGiveObjectControl(ClientConnection conn, byte[] body)

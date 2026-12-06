@@ -114,6 +114,20 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         int iff = p.ReadInt();
         int color = p.ReadInt();
+
+        string? joinPassword = s.Config.JoinPassword;
+        if (!string.IsNullOrEmpty(joinPassword))
+        {
+            string presented = ReadBounded(p, 1024, "joinPassword");
+            byte[] expected = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(joinPassword));
+            byte[] actual = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(presented));
+            if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expected, actual))
+            {
+                s.Log.Warn($"Client {c.Id} supplied an invalid join password.");
+                s.DisconnectAddress(c.RemoteAddress, "invalid join password");
+                return;
+            }
+        }
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in welcomeReceived.");
 
         if (claimedId != c.Id)

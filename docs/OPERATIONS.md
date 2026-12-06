@@ -8,6 +8,9 @@
 | `LogFile` | `logs/h3mp-server.log` | base path; each process start creates a unique date-and-time-stamped file beside it, with a `.1` backup after 10 MB; set `null` to disable |
 | `MinimumLogLevel` | `Trace` | `Trace`, `Debug`, `Info`, `Warn`, or `Error`; `Trace` captures all diagnostic levels and packet metadata |
 | `LogPacketPayloads` | `false` | at `Trace`, include up to 48 bytes of packet-body hex (can expose gameplay data) |
+| `LogRetentionDays` | `30` | delete timestamped logs older than this age; `0` disables age cleanup |
+| `LogMaxFiles` | `100` | retain at most this many timestamped log files; `0` disables count cleanup |
+| `LaserRelayEnabled` | `true` | observe H3MPV2 laser attachment updates and expose laser metrics |
 | `BanFile` | `bans.txt` | one IP per line, `#` comments; rewritten by `ban`/`unban` (comments are lost on rewrite) |
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
 | `MaxConnectsPerIpPerMinute` | 30 | new connections per source IP per minute, 0 = off |

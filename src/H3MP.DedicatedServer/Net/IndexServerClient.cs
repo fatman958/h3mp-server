@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
+using System.Net.Security;
 using System.Security.Cryptography;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Channels;
 using H3MP.DedicatedServer.Protocol;
@@ -56,9 +59,29 @@ internal sealed class IndexServerClient
                 await tcp.ConnectAsync(_config.IndexServerAddress, _config.IndexServerPort, cancellationToken)
                     .ConfigureAwait(false);
                 tcp.NoDelay = true;
-                _log.Info($"Connected to H3MP index server {_config.IndexServerAddress}:{_config.IndexServerPort}.");
+                Stream stream = tcp.GetStream();
+                if (_config.IndexServerTlsEnabled)
+                {
+                    var tls = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false);
+                    await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                    {
+                        TargetHost = string.IsNullOrWhiteSpace(_config.IndexServerTlsName)
+                            ? _config.IndexServerAddress
+                            : _config.IndexServerTlsName,
+                        EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                        CertificateRevocationCheckMode = X509RevocationMode.Online
+                    }, cancellationToken).ConfigureAwait(false);
+                    stream = tls;
+                    _log.Info($"Connected to H3MP index server {_config.IndexServerAddress}:{_config.IndexServerPort} over TLS.");
+                }
+                else
+                {
+                    if (!_config.IndexServerAllowPlaintext)
+                        throw new InvalidOperationException("Plaintext index-server connections are disabled.");
+                    _log.Warn($"Connected to H3MP index server {_config.IndexServerAddress}:{_config.IndexServerPort} using plaintext (legacy compatibility only).");
+                }
                 retrySeconds = 1;
-                await RunSessionAsync(tcp, cancellationToken).ConfigureAwait(false);
+                await RunSessionAsync(tcp, stream, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -90,7 +113,7 @@ internal sealed class IndexServerClient
             Send(generation, Packet.Create((int)ClientPacket.Unlist).ToFramed());
     }
 
-    private async Task RunSessionAsync(TcpClient tcp, CancellationToken cancellationToken)
+    private async Task RunSessionAsync(TcpClient tcp, Stream stream, CancellationToken cancellationToken)
     {
         var session = new IndexSession(tcp);
         int generation = Interlocked.Increment(ref _nextGeneration);
@@ -99,7 +122,6 @@ internal sealed class IndexServerClient
 
         try
         {
-            NetworkStream stream = tcp.GetStream();
             Packet welcome = Packet.Parse(await ReadFrameAsync(stream, cancellationToken).ConfigureAwait(false));
             if (welcome.ReadInt() != (int)ServerPacket.Welcome)
                 throw new InvalidDataException("Index server did not start with a welcome packet.");
@@ -130,7 +152,7 @@ internal sealed class IndexServerClient
     private async Task RunWireLoopAsync(
         IndexSession session,
         int generation,
-        NetworkStream stream,
+        Stream stream,
         CancellationToken cancellationToken)
     {
         using var ioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -243,7 +265,7 @@ internal sealed class IndexServerClient
         }
     }
 
-    private static async Task<byte[]> ReadFrameAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadFrameAsync(Stream stream, CancellationToken cancellationToken)
     {
         byte[] header = new byte[sizeof(int)];
         await stream.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);

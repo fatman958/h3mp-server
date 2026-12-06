@@ -33,6 +33,12 @@ public sealed class ServerConfig
     public string MinimumLogLevel { get; set; } = "Trace";
     /// <summary>Include truncated packet-body hex in Trace packet logs. Can expose gameplay data.</summary>
     public bool LogPacketPayloads { get; set; }
+    /// <summary>Delete timestamped log files older than this many days; 0 disables age cleanup.</summary>
+    public int LogRetentionDays { get; set; } = 30;
+    /// <summary>Maximum timestamped log files retained in the log directory; 0 disables count cleanup.</summary>
+    public int LogMaxFiles { get; set; } = 100;
+    /// <summary>Enable H3MPV2 explicit laser relay metrics and state diagnostics.</summary>
+    public bool LaserRelayEnabled { get; set; } = true;
     /// <summary>One IP per line ('#' comments allowed). Loaded at start, rewritten by the ban/unban commands. Empty = not persisted.</summary>
     public string? BanFile { get; set; } = "bans.txt";
     /// <summary>Simultaneous connections allowed per source IP. 0 = unlimited.</summary>
@@ -95,6 +101,8 @@ public sealed class ServerConfig
     {
         if (string.IsNullOrWhiteSpace(ServerName)) ServerName = "Default Server Name";
         if (string.IsNullOrWhiteSpace(MinimumLogLevel)) MinimumLogLevel = "Trace";
+        LogRetentionDays = Math.Max(0, LogRetentionDays);
+        LogMaxFiles = Math.Max(0, LogMaxFiles);
         Port = Math.Clamp(Port, 0, 65535);
         MaxClientCount = Math.Clamp(MaxClientCount, 1, 1024);
         TickRate = Math.Clamp(TickRate, 1, 255);          // sent to clients as a single byte

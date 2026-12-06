@@ -143,7 +143,7 @@ if ((args.Contains("-v") || args.Contains("--verbose")) && log.Min > LogLevel.De
     log.Min = LogLevel.Debug;
 if (!string.IsNullOrWhiteSpace(config.LogFile))
 {
-    try { log.OpenFile(config.LogFile); }
+    try { log.OpenFile(config.LogFile, config.LogRetentionDays, config.LogMaxFiles); }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {
         log.Warn($"Could not open log file {config.LogFile}: {ex.Message}. Logging to console only.");

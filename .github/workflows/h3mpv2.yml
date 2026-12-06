@@ -1,0 +1,25 @@
+name: H3MPV2
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore H3MPV2.sln
+      - name: Build
+        run: dotnet build H3MPV2.sln -c Release --no-restore
+      - name: Laser sync tests
+        run: dotnet run --project tests/H3MP.LaserSyncTest -c Release --no-build
+      - name: Server self-tests
+        run: dotnet run --project tests/H3MP.SelfTest -c Release --no-build

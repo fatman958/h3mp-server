@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace H3MP.DedicatedServer;
 
@@ -18,6 +19,9 @@ public sealed class Logger : IDisposable
 
     /// <summary>Open a unique date-and-time-stamped log file based on <paramref name="path"/>.</summary>
     public void OpenFile(string path)
+        => OpenFile(path, 30, 100);
+
+    public void OpenFile(string path, int retentionDays, int maxFiles)
     {
         lock (_gate)
         {
@@ -30,6 +34,7 @@ public sealed class Logger : IDisposable
 
             string stem = Path.GetFileNameWithoutExtension(fullPath);
             string extension = Path.GetExtension(fullPath);
+            CleanupOldLogs(dir, stem, extension, retentionDays, maxFiles);
             string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
             for (int collision = 0; ; collision++)
             {
@@ -50,6 +55,33 @@ public sealed class Logger : IDisposable
                 }
             }
         }
+    }
+
+    private static void CleanupOldLogs(string? dir, string stem, string extension, int retentionDays, int maxFiles)
+    {
+        if (string.IsNullOrEmpty(dir)) return;
+        try
+        {
+            var pattern = new Regex($"^{Regex.Escape(stem)}-\\d{{4}}-\\d{{2}}-\\d{{2}}_\\d{{2}}-\\d{{2}}-\\d{{2}}-\\d{{3}}(?:-\\d{{3}})?{Regex.Escape(extension)}(?:\\.1)?$", RegexOptions.CultureInvariant);
+            var files = Directory.EnumerateFiles(dir)
+                .Where(file => pattern.IsMatch(Path.GetFileName(file)))
+                .Select(file => new FileInfo(file))
+                .Where(file => file.Exists)
+                .OrderByDescending(file => file.LastWriteTimeUtc)
+                .ToList();
+            var cutoff = retentionDays > 0
+                ? DateTime.UtcNow.AddDays(-retentionDays)
+                : DateTime.MinValue;
+            foreach (FileInfo file in files)
+            {
+                bool byAge = retentionDays > 0 && file.LastWriteTimeUtc < cutoff;
+                bool byCount = maxFiles > 0 && files.IndexOf(file) >= maxFiles;
+                if (!byAge && !byCount) continue;
+                try { file.Delete(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private void OpenWriter()
