@@ -5,8 +5,8 @@ Statuses describe verified implementation, not feature ideas.
 
 ## Baseline
 
-- Dedicated server .NET 8 build and 194/194 self-tests pass.
-- Laser sync tests pass 29/29.
+- Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
+- H3MP.SelfTest passes 213/213 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 
@@ -43,7 +43,8 @@ Statuses describe verified implementation, not feature ideas.
 
 | Feature | Status | Requirements / implementation plan | Tests |
 |---|---|---|---|
-| Add standalone instance | COMPLETED | Commits `a577616`, `2e811ef`; allocate/relay an instance ID and replay existing instances to late joiners | 212/212 self-tests |
+| Add standalone instance | COMPLETED | Commits `a577616`, `2e811ef`; allocate/relay an instance ID and replay existing instances to late joiners | Socket self-tests |
+| Shared TNH/standalone instance IDs | COMPLETED | One allocator excludes active rooms, standalone instances, and TNH sessions; prevents collisions in the mod's shared `activeInstances` map | Regression fails before fix; 213/213 self-tests pass |
 | Spectator host registration | COMPLETED | Dedicated client claims and unregisters spectator-host capability | Commit `be28f0c` |
 | Spectator host assignment | COMPLETED | Assign available spectator host to requesting controller | Commit `be28f0c` |
 | Spectator host order/start/ready | COMPLETED | Relay TNH lobby setup and start packets | Commit `be28f0c` |

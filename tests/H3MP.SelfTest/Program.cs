@@ -841,6 +841,8 @@ try
         int tnhInstance = aAdd.I();
         Check(tnhInstance > 0 && aAdd.B() && aAdd.I() == 1 && aAdd.I() == 2 &&
               aAdd.I() == 3 && aAdd.I() == 4, "TNH instance is allocated and its snapshot is returned");
+        Check(allocatedInstanceA != tnhInstance,
+              "standalone and TNH instances share a collision-free ID namespace");
         var bAdd = await B.ExpectTcp(ServerPackets.addTNHInstance);
         Check(bAdd.I() == tnhInstance, "TNH instance snapshot is relayed to peers");
 

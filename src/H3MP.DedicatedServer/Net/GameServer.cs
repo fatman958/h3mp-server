@@ -42,9 +42,8 @@ public sealed class GameServer
     private readonly Dictionary<int, List<int>> _clientsWaitingUpDate = new();
     private readonly Dictionary<int, List<int>> _loadingClientsWaitingFrom = new();    // instance -> player count (needed for TNH later)
     private readonly Dictionary<int, TNHSession> _tnhSessions = new();
-    private int _nextTnhInstance = 1;
     private readonly HashSet<int> _standaloneInstances = new();
-    private int _nextStandaloneInstance = 1;
+    private int _nextInstance = 1;
     private readonly HashSet<int> _spectatorHosts = new();
     private readonly HashSet<int> _availableSpectatorHosts = new();
     private readonly Dictionary<int, int> _spectatorHostByController = new();
@@ -1652,23 +1651,33 @@ public sealed class GameServer
 
     internal TNHSession AllocateTNHSession(int hostId)
     {
-        int instance;
-        do
-        {
-            instance = _nextTnhInstance++;
-        } while (_tnhSessions.ContainsKey(instance));
-        return CreateTNHSession(instance, hostId);
+        return CreateTNHSession(AllocateInstanceId(), hostId);
     }
 
     internal int AllocateStandaloneInstance()
     {
-        int instance;
-        do
-        {
-            instance = _nextStandaloneInstance++;
-        } while (_standaloneInstances.Contains(instance));
+        int instance = AllocateInstanceId();
         _standaloneInstances.Add(instance);
         return instance;
+    }
+
+    private int AllocateInstanceId()
+    {
+        int candidate = _nextInstance;
+        do
+        {
+            if (!_activeInstances.ContainsKey(candidate) &&
+                !_standaloneInstances.Contains(candidate) &&
+                !_tnhSessions.ContainsKey(candidate))
+            {
+                _nextInstance = candidate == int.MaxValue ? 1 : candidate + 1;
+                return candidate;
+            }
+
+            candidate = candidate == int.MaxValue ? 1 : candidate + 1;
+        } while (candidate != _nextInstance);
+
+        throw new InvalidOperationException("No available positive instance IDs.");
     }
 
     internal bool TryGetTNHSession(int instance, out TNHSession session)
