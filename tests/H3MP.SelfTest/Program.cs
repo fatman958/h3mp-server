@@ -1273,6 +1273,20 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "a non-controller cannot spoof integrated-firearm shots");
 
+        var breakActionPacket = new W(ClientPackets.breakActionWeaponFire).I(trackedId)
+            .Sh(13).Sh(14).By(1).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(breakActionPacket);
+        var breakAction = await B.ExpectTcp(ServerPackets.breakActionWeaponFire);
+        Check(breakAction.I() == trackedId && breakAction.Sh() == 13 && breakAction.Sh() == 14 &&
+              breakAction.By() == 1 && breakAction.By() == 1 &&
+              breakAction.F() == 1 && breakAction.F() == 2 && breakAction.F() == 3 &&
+              breakAction.F() == 4 && breakAction.F() == 5 && breakAction.F() == 6 &&
+              breakAction.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "break-action shots are relayed to the room without echoing to their owner");
+        await B.SendTcp(breakActionPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof break-action shots");
+
         A.SendUdpBatched(new W(ClientPackets.trackedObjects).Raw(new byte[] { 1 }).I(trackedId)
             .Raw(new byte[] { 0xAA }).Framed());
         var trackedUpdate = await TestClient.Next(B.Udp, 500);
@@ -1305,11 +1319,13 @@ try
         Check(!passthroughCounts.ContainsKey((int)ClientPackets.weaponFire) &&
               !passthroughCounts.ContainsKey((int)ClientPackets.remoteGunChamber) &&
               !passthroughCounts.ContainsKey((int)ClientPackets.integratedFirearmFire) &&
+        !passthroughCounts.ContainsKey((int)ClientPackets.breakActionWeaponFire) &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.sosigPickupItem) == 1 &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.weaponFire) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.remoteGunChamber) == 1 &&
-              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.integratedFirearmFire) == 1,
+        trackedRoomCounts.GetValueOrDefault((int)ClientPackets.integratedFirearmFire) == 1 &&
+        trackedRoomCounts.GetValueOrDefault((int)ClientPackets.breakActionWeaponFire) == 1,
               "explicit tracked-weapon routes are ownership-validated and not counted as experimental passthrough");
 
         var laserState = new byte[LaserState.Offset + LaserState.Size];
