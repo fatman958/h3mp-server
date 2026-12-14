@@ -33,8 +33,8 @@ Statuses describe verified implementation, not feature ideas.
 | TNH level/phase/hold | COMPLETED | Level, Take/Hold/complete/fail, hold analysis/barriers/encryption | Added |
 | TNH death/token/reset/revive | COMPLETED | State updates and compatible relays | Added |
 | TNH late-join snapshots | COMPLETED | Full `ReadTNHInstance(true)` compatible snapshot | Added |
-| TNH initializer election | COMPLETED | First request wins; duplicate and wrong initializer rejected | Self-test pending |
-| TNH crate health/token/loot | NOT STARTED | Track crate state and relay tracked-ID packet fields | Test first |
+| TNH initializer election | COMPLETED | First request wins; duplicate and wrong initializer rejected | 199/199 self-tests |
+| TNH crate health/token/loot | COMPLETED | Relay tracked-ID crate health, token, loot, damage, and destroy packets without passthrough | 210/210 self-tests |
 | TNH Sosig kill/system-node/challenge | PARTIAL | System node/challenge and Sosig kill handlers exist; crate integration and real H3VR remain | Emulator/socket tests |
 | TNH score/statistics persistence | BLOCKED | Mod sends no persistent run-result protocol or database contract | Protocol addition requires mod decision |
 | Real H3VR TNH gameplay | BLOCKED | Requires actual H3VR client, Unity, and VR testing | Manual |
@@ -43,20 +43,20 @@ Statuses describe verified implementation, not feature ideas.
 
 | Feature | Status | Requirements / implementation plan | Tests |
 |---|---|---|---|
-| Add standalone instance | COMPLETED | Commit `a577616`; allocate/relay an instance ID and replay existing instances to late joiners | 196/196 self-tests |
-| Spectator host registration | NOT STARTED | Each dedicated client may claim the mod's spectator-host role | Test first |
-| Spectator host assignment | NOT STARTED | Assign available spectator host to requesting controller | Test first |
-| Spectator host order/start/ready | NOT STARTED | Relay TNH lobby setup and start packets | Test first |
-| Spectator host reassignment | NOT STARTED | Remove unavailable host and reassign/debounce | Test first |
+| Add standalone instance | COMPLETED | Commits `a577616`, `2e811ef`; allocate/relay an instance ID and replay existing instances to late joiners | 212/212 self-tests |
+| Spectator host registration | COMPLETED | Dedicated client claims and unregisters spectator-host capability | Commit `be28f0c` |
+| Spectator host assignment | COMPLETED | Assign available spectator host to requesting controller | Commit `be28f0c` |
+| Spectator host order/start/ready | COMPLETED | Relay TNH lobby setup and start packets | Commit `be28f0c` |
+| Spectator host reassignment | COMPLETED | Remove unavailable host and reassign/debounce | Commit `be28f0c` |
 
 ## Mod compatibility and configuration
 
 | Feature | Status | Requirements / implementation plan | Tests |
 |---|---|---|---|
-| Max-health per scene/instance | NOT STARTED | Store and send welcome/maxHealth server packets | Test first |
+| Max-health per scene/instance | COMPLETED | Static per-scene/per-instance configuration serialized in welcome packet | Commit `5c1622a` |
 | Mod-list enforcement | BLOCKED | No client/server mod-list payload contract exists | Requires mod protocol change |
 | Client/server protocol version | NOT STARTED | Mod must send or prove compatibility; no packet currently provides this | Test/protocol decision |
-| Custom packet negotiation | NOT STARTED | H3MP mod API advertises custom IDs; dedicated server has no registry contract | Protocol implementation |
+| Custom packet negotiation | COMPLETED | Register, deduplicate, advertise, and relay negative custom packet IDs | Commit `f90ec90` |
 | UPnP | BLOCKED | Dedicated-server hosting should use host/firewall configuration instead; no existing UPnP dependency for net8 | Deployment decision |
 
 ## Object and gameplay relay
@@ -67,7 +67,7 @@ Statuses describe verified implementation, not feature ideas.
 | 16 known damage/controller packets | COMPLETED | Explicit object-controller routing | Existing self-tests |
 | Generic matching-name relay | IMPLEMENTED EXPERIMENTAL | Raw room relay, not semantic gameplay support | Existing passthrough test |
 | 120 routed object packets | NOT STARTED/EXTERNAL BLOCKER | Needs per-packet field layouts and real-game tests; existing passthrough is unsafe to call complete | Per-handler tests |
-| TNH crate packets | NOT STARTED | Implement tracked-ID crate state/loot/damage/destroy handling | Test first |
+| TNH crate packets | COMPLETED | Explicit tracked-ID crate health/token/loot/damage/destroy handlers | Commit `d852d24` |
 | Shot/fire/weapon synchronization | NOT STARTED | Per-object tracked IDs and exact payload semantics | External H3VR verification |
 | Sosig synchronization | NOT STARTED | Per-Sosig tracked IDs and exact state payload semantics | External H3VR verification |
 | Construct/TNH-specific systems | NOT STARTED | Per-object tracked payload semantics | External H3VR verification |
