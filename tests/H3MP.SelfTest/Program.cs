@@ -1361,6 +1361,33 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "malformed Gatling gun fire is rejected");
 
+        var flintlockFirePacket = new W(ClientPackets.flintlockWeaponFire).I(trackedId)
+            .By(1).By(2).F(0.25f).I(4).B(true).F(2.5f)
+            .By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(flintlockFirePacket);
+        var flintlockFire = await B.ExpectTcp(ServerPackets.flintlockWeaponFire);
+        Check(flintlockFire.I() == trackedId && flintlockFire.By() == 1 &&
+              flintlockFire.By() == 2 && flintlockFire.F() == 0.25f &&
+              flintlockFire.I() == 4 && flintlockFire.B() &&
+              flintlockFire.F() == 2.5f && flintlockFire.By() == 1 &&
+              flintlockFire.F() == 1 && flintlockFire.F() == 2 &&
+              flintlockFire.F() == 3 && flintlockFire.F() == 4 &&
+              flintlockFire.F() == 5 && flintlockFire.F() == 6 &&
+              flintlockFire.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "flintlock fire preserves loading and projectile data without owner echo");
+        await B.SendTcp(flintlockFirePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof flintlock fire");
+        await A.SendTcp(new W(ClientPackets.flintlockWeaponFire).I(trackedId)
+            .By(1).By(2).F(float.NaN).I(4).B(true).F(2.5f)
+            .By(1).V(1, 2, 3).V(4, 5, 6).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "flintlock fire with non-finite loading data is rejected");
+        await A.SendTcp(new W(ClientPackets.flintlockWeaponFire).I(trackedId)
+            .By(1).By(2).F(0.25f).I(4).B(true).F(2.5f).By(1).V(1, 2, 3).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "malformed flintlock fire is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

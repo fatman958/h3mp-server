@@ -35,6 +35,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.sosigWeaponFire, SosigWeaponFire);
         Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
         Register(ClientPackets.gatlingGunFire, GatlingGunFire);
+        Register(ClientPackets.flintlockWeaponFire, FlintlockWeaponFire);
         Register(ClientPackets.integratedFirearmFire, IntegratedFirearmFire);
         Register(ClientPackets.breakActionWeaponFire, BreakActionWeaponFire);
         Register(ClientPackets.derringerFire, DerringerFire);
@@ -429,6 +430,14 @@ internal sealed class ClientHandlers
             throw new ProtocolException($"non-finite vector in {packet}.");
     }
 
+    private static float ReadFiniteFloat(Packet p, ClientPackets packet)
+    {
+        float value = p.ReadFloat();
+        if (!float.IsFinite(value))
+            throw new ProtocolException($"non-finite float in {packet}.");
+        return value;
+    }
+
     private static void RemoteGunChamber(GameServer s, ClientConnection c, Packet p)
     {
         byte[] fields = p.PeekRemaining().ToArray();
@@ -476,9 +485,7 @@ internal sealed class ClientHandlers
     {
         byte[] fields = p.PeekRemaining().ToArray();
         int trackedId = p.ReadInt();
-        float recoilMultiplier = p.ReadFloat();
-        if (!float.IsFinite(recoilMultiplier))
-            throw new ProtocolException("non-finite recoil multiplier in sosigWeaponFire.");
+        float recoilMultiplier = ReadFiniteFloat(p, ClientPackets.sosigWeaponFire);
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
@@ -508,6 +515,31 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in LAPD2019Fire.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.LAPD2019Fire, trackedId, fields);
+    }
+
+    private static void FlintlockWeaponFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        int loadedElementCount = p.ReadByte();
+        for (int i = 0; i < loadedElementCount; i++)
+        {
+            _ = p.ReadByte();
+            _ = ReadFiniteFloat(p, ClientPackets.flintlockWeaponFire);
+            _ = p.ReadInt();
+        }
+        _ = p.ReadBool();
+        _ = ReadFiniteFloat(p, ClientPackets.flintlockWeaponFire);
+        int positions = p.ReadByte();
+        for (int i = 0; i < positions; i++)
+        {
+            ReadFiniteVector3(p, ClientPackets.flintlockWeaponFire);
+            ReadFiniteVector3(p, ClientPackets.flintlockWeaponFire);
+        }
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in flintlockWeaponFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.flintlockWeaponFire, trackedId, fields);
     }
 
     private static void IntegratedFirearmFire(GameServer s, ClientConnection c, Packet p)
