@@ -22,6 +22,14 @@
   "NameplateMode": 1,
   "RadarMode": 0,
   "RadarColor": true,
+  "MaxHealthByInstanceByScene": {
+    "ExampleScene": {
+      "0": {
+        "Index": 2,
+        "Original": 500.0
+      }
+    }
+  },
   "IndexServerEnabled": false,
   "IndexServerAddress": "h3mp.tommysoucy.vip",
   "IndexServerPort": 7862,
@@ -30,6 +38,8 @@
   "JoinChallengeEnabled": true,
   "UdpEncryptionRequired": true,
   "TcpEncryptionRequired": true,
+  "GameTlsCertificatePath": null,
+  "GameTlsCertificatePassword": null,
   "UdpReplayWindowSeconds": 0,
   "IndexServerTlsEnabled": true,
   "IndexServerTlsName": null,
