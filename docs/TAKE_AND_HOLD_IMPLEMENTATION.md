@@ -101,6 +101,7 @@ Validation:
 ## Remaining limitations
 
 - Real H3VR/VR gameplay behavior is not available in this repository.
-- Spectator-host packets have no authoritative host slot in the dedicated server.
+- Spectator-host registration, assignment, TNH setup/start/ready, and reassignment are handled for
+  connected clients; the dedicated server does not emulate the upstream virtual host slot 0.
 - The dedicated server must relay and validate TNH semantics, but does not execute Unity TNH logic.
 - Tracked-object and object payload synchronization remains separate from TNH session state.

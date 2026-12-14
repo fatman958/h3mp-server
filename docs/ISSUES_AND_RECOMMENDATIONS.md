@@ -8,8 +8,9 @@
 2. **Dedicated TNH support is state/relay support, not Unity gameplay simulation.**
    It has no real H3VR TNH objective, AI, patrol, or scoring implementation.
    `PassthroughRelay` is not a substitute for validated TNH handlers.
-3. **Spectator-host TNH is upstream-only.**
-   Dedicated server slot 0 is absent and there are no implemented spectator-host TNH handlers.
+3. **Dedicated spectator-host behavior is not equivalent to upstream host slot 0.**
+   Registration, assignment, setup/start/ready, and reassignment packets are implemented for
+   connected clients, but the server does not emulate a virtual host player or its Unity lifecycle.
 4. **Object payload layouts are opaque.**
    The dedicated registry rewrites IDs/controller fields in limited cases but does not decode most
    tracked data or verify it against the Unity implementation.
@@ -38,10 +39,10 @@
 
 1. Test with two real H3MP 1.14.1 clients before enabling TNH passthrough in production.
 2. Record scene, instance, game build, H3MP build, and server build for each test.
-3. Replace generic passthrough with verified per-packet handlers, starting with:
-   `TNHSetLevel`, `TNHSetPhaseTake`, `TNHSetPhaseHold`, hold-point packets,
-   tokens, deaths, and initialization.
-4. Add dedicated TNH state only after defining authoritative controller and snapshot semantics.
+3. Replace generic passthrough with verified per-packet handlers for remaining object and gameplay
+   packets; TNH session/hold packet handlers are already explicit.
+4. Validate the existing dedicated TNH controller and snapshot semantics with real clients before
+   treating the server as an authoritative gameplay host.
 5. Add real-client tests for:
    - join/initializer election;
    - Take -> Hold -> completed/failed hold;
