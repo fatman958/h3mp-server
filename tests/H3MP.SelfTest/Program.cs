@@ -1427,6 +1427,26 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "flintlock burn-off with non-finite loading data is rejected");
 
+        foreach (var (clientPacket, serverPacket, name) in new[]
+        {
+            (ClientPackets.magazineAddRound, ServerPackets.magazineAddRound, "magazine"),
+            (ClientPackets.clipAddRound, ServerPackets.clipAddRound, "clip"),
+        })
+        {
+            var addRoundPacket = new W(clientPacket).I(trackedId).Sh(9).Framed();
+            await A.SendTcp(addRoundPacket);
+            var addRound = await B.ExpectTcp(serverPacket);
+            Check(addRound.I() == trackedId && addRound.Sh() == 9 &&
+                  addRound.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"{name} round additions preserve round class without owner echo");
+            await B.SendTcp(addRoundPacket);
+            Check((await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"a non-controller cannot spoof {name} round additions");
+            await B.SendTcp(new W(clientPacket).I(trackedId).Sh(9).By(1).Framed());
+            Check((await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"malformed {name} round additions are rejected");
+        }
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
