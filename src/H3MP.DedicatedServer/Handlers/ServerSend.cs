@@ -123,6 +123,12 @@ internal static class ServerSend
     private static void TNHToAll(GameServer s, Packet packet)
         => ToAll(s, packet);
 
+    public static void AddInstance(GameServer s, int instance)
+        => TNHToAll(s, Packet.Create(ServerPackets.addInstance).Write(instance));
+
+    public static void AddInstance(ClientConnection to, int instance)
+        => To(to, Packet.Create(ServerPackets.addInstance).Write(instance));
+
     public static void InitTNHInstances(GameServer s, ClientConnection to)
     {
         var p = Packet.Create(ServerPackets.initTNHInstances);

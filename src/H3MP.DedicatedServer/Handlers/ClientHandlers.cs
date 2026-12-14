@@ -63,6 +63,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.DoneSendingUpdaToDateObjects, (s, c, p) => s.HandleRegistryPacket(c, ClientPackets.DoneSendingUpdaToDateObjects, p));
         Register(ClientPackets.DoneLoadingScene, (s, c, p) => s.HandleRegistryPacket(c, ClientPackets.DoneLoadingScene, p));
         Register(ClientPackets.addTNHInstance, AddTNHInstance);
+        Register(ClientPackets.addInstance, AddInstance);
         Register(ClientPackets.addTNHCurrentlyPlaying, AddTNHCurrentlyPlaying);
         Register(ClientPackets.removeTNHCurrentlyPlaying, RemoveTNHCurrentlyPlaying);
         Register(ClientPackets.setTNHProgression, SetTNHProgression);
@@ -370,6 +371,14 @@ internal sealed class ClientHandlers
     /// <summary>[int trackedId][opaque upstream Damage fields], delivered to the object's controller.</summary>
     private static void BreakableGlassDamage(GameServer s, ClientConnection c, Packet p)
         => s.RelayBreakableGlassDamage(c, p.ReadInt(), p.PeekRemaining());
+
+    private static void AddInstance(GameServer s, ClientConnection c, Packet p)
+    {
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in addInstance.");
+        int instance = s.AllocateStandaloneInstance();
+        ServerSend.AddInstance(s, instance);
+    }
 
     private static void AddTNHInstance(GameServer s, ClientConnection c, Packet p)
     {

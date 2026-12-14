@@ -701,6 +701,15 @@ try
 
     Section("Take & Hold sessions");
     {
+        await A.SendTcp(new W(ClientPackets.addInstance).Framed());
+        var aInstance = await A.ExpectTcp(ServerPackets.addInstance);
+        var bInstance = await B.ExpectTcp(ServerPackets.addInstance);
+        int allocatedInstanceA = aInstance.I();
+        int allocatedInstanceB = bInstance.I();
+        Check(aInstance.Bytes.Length == 4 && bInstance.Bytes.Length == 4 &&
+              allocatedInstanceA > 0 && allocatedInstanceB == allocatedInstanceA,
+              "standalone H3VR instance creation is allocated and relayed");
+
         await A.SendTcp(new W(ClientPackets.addTNHInstance)
             .I(A.Id).B(true).I(1).I(2).I(3).I(4).I(5).I(6).I(7).I(8).I(9).I(10).I(1234)
             .S("TestLevel").Framed());
@@ -1164,6 +1173,8 @@ try
         var (E, eGot) = await Join(port, "eve", "Arena", 7);
         var initForLateJoin = await E.ExpectTcp(ServerPackets.initTNHInstances);
         Check(initForLateJoin.I() > 0, "late join receives current TNH state before tracked-object replay");
+        var lateInstance = await E.ExpectTcp(ServerPackets.addInstance);
+        Check(lateInstance.I() > 0, "late join receives standalone instance replay before tracked-object replay");
         Check(eGot.Any(packet => packet.id == ServerPackets.trackedObject),
               "joining client receives cached tracked objects during the handshake");
         var spawnA = await A.ExpectTcp(ServerPackets.spawnPlayer);

@@ -41,6 +41,8 @@ public sealed class GameServer
     private readonly Dictionary<int, List<int>> _loadingClientsWaitingFrom = new();    // instance -> player count (needed for TNH later)
     private readonly Dictionary<int, TNHSession> _tnhSessions = new();
     private int _nextTnhInstance = 1;
+    private readonly HashSet<int> _standaloneInstances = new();
+    private int _nextStandaloneInstance = 1;
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<int, long> _passthrough = new();
     private readonly Dictionary<int, long> _controllerRouted = new();
@@ -1482,6 +1484,8 @@ public sealed class GameServer
         ServerSend.ConnectionComplete(c);
         if (_tnhSessions.Count > 0)
             ServerSend.InitTNHInstances(this, c);
+        foreach (int standaloneInstance in _standaloneInstances)
+            ServerSend.AddInstance(c, standaloneInstance);
 
         Log.Info($"Player {c.Id} \"{Logger.Clean(username)}\" from {c.RemoteAddress} joined scene \"{Logger.Clean(scene)}\" " +
                  $"instance {instance}. {PlayerCount}/{Config.MaxClientCount} online.");
@@ -1554,6 +1558,17 @@ public sealed class GameServer
             instance = _nextTnhInstance++;
         } while (_tnhSessions.ContainsKey(instance));
         return CreateTNHSession(instance, hostId);
+    }
+
+    internal int AllocateStandaloneInstance()
+    {
+        int instance;
+        do
+        {
+            instance = _nextStandaloneInstance++;
+        } while (_standaloneInstances.Contains(instance));
+        _standaloneInstances.Add(instance);
+        return instance;
     }
 
     internal bool TryGetTNHSession(int instance, out TNHSession session)
