@@ -130,8 +130,9 @@ internal sealed class AdminConsole
         var lines = new List<string>();
         AddCounts("Unhandled", _server.UnhandledCounts);
         AddCounts("Tracked-object controller routed", _server.ControllerRoutedCounts);
+        AddCounts("Validated tracked-object room routed", _server.TrackedRoomRoutedCounts);
         AddCounts("Experimental passthrough", _server.PassthroughCounts);
-        return lines.Count == 0 ? "No unhandled, controller-routed, or passthrough packets have been observed." : string.Join("\n", lines);
+        return lines.Count == 0 ? "No unhandled, tracked-object-routed, or passthrough packets have been observed." : string.Join("\n", lines);
 
         void AddCounts(string label, IReadOnlyDictionary<int, long> counts)
         {

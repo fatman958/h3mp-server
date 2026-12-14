@@ -1139,9 +1139,6 @@ try
         await B.ExpectUdp(ServerPackets.playerState);
         Check(true, "states flow again once instances match");
 
-        await A.SendTcp(new W(ClientPackets.weaponFire).I(123).F(1.25f).Framed());
-        var weapon = await B.ExpectTcp(ServerPackets.weaponFire);
-        Check(weapon.I() == 123 && weapon.F() == 1.25f, "experimental passthrough relays raw room packets");
         await A.SendTcp(new W(ClientPackets.sosigPickupItem).I(432).Framed());
         var pickup = await B.ExpectTcp(ServerPackets.sosigPickUpItem);
         Check(pickup.I() == 432, "case-variant client/server packet names map to the matching server packet ID");
@@ -1231,6 +1228,24 @@ try
         Check(cached is { Controller: 1, Scene: "Arena", Instance: 7 } && replayClearsLocalIndex,
               "replay cache records the object without the creator-specific local tracked ID");
 
+        var firePacket = new W(ClientPackets.weaponFire).I(trackedId)
+            .Sh(1).Sh(2).By(1).V(1, 2, 3).V(4, 5, 6).I(3).Framed();
+        await A.SendTcp(firePacket);
+        var weapon = await B.ExpectTcp(ServerPackets.weaponFire);
+        Check(weapon.I() == trackedId && weapon.Sh() == 1 && weapon.Sh() == 2 &&
+              weapon.By() == 1 && weapon.F() == 1 && weapon.F() == 2 && weapon.F() == 3 &&
+              weapon.F() == 4 && weapon.F() == 5 && weapon.F() == 6 &&
+              weapon.I() == 3 && weapon.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "tracked weapon fire is relayed to the room without echoing to its owner");
+        await B.SendTcp(firePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof tracked weapon fire");
+        await A.SendTcp(new W(ClientPackets.weaponFire).I(trackedId)
+            .Sh(1).Sh(2).By(1).V(float.NaN, 2, 3).V(4, 5, 6).I(3).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "weapon fire with non-finite vectors is rejected");
+
         A.SendUdpBatched(new W(ClientPackets.trackedObjects).Raw(new byte[] { 1 }).I(trackedId)
             .Raw(new byte[] { 0xAA }).Framed());
         var trackedUpdate = await TestClient.Next(B.Udp, 500);
@@ -1259,10 +1274,12 @@ try
               "player damage is routed to its target with the target ID removed");
 
         var passthroughCounts = await OnLoop(server, () => server.PassthroughCounts.ToDictionary(k => k.Key, v => v.Value));
-        Check(passthroughCounts.GetValueOrDefault((int)ClientPackets.weaponFire) == 1 &&
+        var trackedRoomCounts = await OnLoop(server, () => server.TrackedRoomRoutedCounts.ToDictionary(k => k.Key, v => v.Value));
+        Check(!passthroughCounts.ContainsKey((int)ClientPackets.weaponFire) &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.sosigPickupItem) == 1 &&
-              passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1,
-              "diagnostics count experimental packet relays by client packet ID");
+              passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1 &&
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.weaponFire) == 1,
+              "explicit weapon routing is ownership-validated and not counted as experimental passthrough");
 
         var laserState = new byte[LaserState.Offset + LaserState.Size];
         LaserState.Write(laserState, 2, 1, 4);
@@ -1499,10 +1516,11 @@ try
                   metricsBody.Contains("h3mp_object_sync_waiters 0") &&
                   metricsBody.Contains("h3mp_passthrough_packets_total") &&
                   metricsBody.Contains("h3mp_object_controller_routed_packets_total") &&
+                  metricsBody.Contains("h3mp_tracked_room_routed_packets_total") &&
                   metricsBody.Contains("h3mp_udp_send_queue_drops_total") &&
                   metricsBody.Contains("h3mp_laser_updates_total") &&
                   metricsBody.Contains("h3mp_laser_invalid_states_total"),
-                  "metrics endpoint includes object sync, controller routing, passthrough, UDP queue, and laser diagnostics");
+                  "metrics endpoint includes object sync, controller and tracked-room routing, passthrough, UDP queue, and laser diagnostics");
             var missing = await http.GetAsync($"http://127.0.0.1:{metricsPort}/missing");
             Check(missing.StatusCode == System.Net.HttpStatusCode.NotFound,
                   "unknown metrics paths return 404 rather than server metrics");

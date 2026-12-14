@@ -28,6 +28,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.playerColor, PlayerColor);
         Register(ClientPackets.playerDamage, PlayerDamage);
         Register(ClientPackets.breakableGlassDamage, BreakableGlassDamage);
+        Register(ClientPackets.weaponFire, WeaponFire);
         foreach (var packet in new[]
         {
             ClientPackets.sosigLinkDamage,
@@ -384,6 +385,34 @@ internal sealed class ClientHandlers
     /// <summary>[int trackedId][opaque upstream Damage fields], delivered to the object's controller.</summary>
     private static void BreakableGlassDamage(GameServer s, ClientConnection c, Packet p)
         => s.RelayBreakableGlassDamage(c, p.ReadInt(), p.PeekRemaining());
+
+    private static void WeaponFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadShort();
+        _ = p.ReadShort();
+        int positions = p.ReadByte();
+        for (int i = 0; i < positions; i++)
+        {
+            ReadFiniteVector3(p);
+            ReadFiniteVector3(p);
+        }
+        _ = p.ReadInt();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in weaponFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.weaponFire, trackedId, fields);
+    }
+
+    private static void ReadFiniteVector3(Packet p)
+    {
+        float x = p.ReadFloat();
+        float y = p.ReadFloat();
+        float z = p.ReadFloat();
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+            throw new ProtocolException("non-finite vector in weaponFire.");
+    }
 
     private static void AddInstance(GameServer s, ClientConnection c, Packet p)
     {

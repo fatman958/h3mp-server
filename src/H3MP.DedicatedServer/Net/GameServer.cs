@@ -57,6 +57,7 @@ public sealed class GameServer
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<int, long> _passthrough = new();
     private readonly Dictionary<int, long> _controllerRouted = new();
+    private readonly Dictionary<int, long> _trackedRoomRouted = new();
     private readonly Dictionary<string, long> _udpDrops = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _nextUdpDropLogMsByReason = new(StringComparer.Ordinal);
     private readonly ClientHandlers _handlers = new();
@@ -485,6 +486,10 @@ public sealed class GameServer
         sb.AppendLine("# TYPE h3mp_object_controller_routed_packets_total counter");
         foreach (var pair in _controllerRouted)
             sb.AppendLine($"h3mp_object_controller_routed_packets_total{{packet=\"{((ClientPackets)pair.Key)}\"}} {pair.Value}");
+        sb.AppendLine("# HELP h3mp_tracked_room_routed_packets_total Validated tracked-object packets relayed to the object's room.");
+        sb.AppendLine("# TYPE h3mp_tracked_room_routed_packets_total counter");
+        foreach (var pair in _trackedRoomRouted)
+            sb.AppendLine($"h3mp_tracked_room_routed_packets_total{{packet=\"{((ClientPackets)pair.Key)}\"}} {pair.Value}");
         return sb.ToString();
     }
 
@@ -998,6 +1003,33 @@ public sealed class GameServer
         _controllerRouted[(int)packet] = count + 1;
     }
 
+    internal void RelayTrackedRoomPacket(
+        ClientConnection from,
+        ClientPackets packet,
+        int trackedId,
+        ReadOnlySpan<byte> fields)
+    {
+        if (from.Player is not { } player) return;
+        var entry = Objects.Get(trackedId);
+        if (entry == null || entry.Controller != player.Id ||
+            entry.Scene != player.Scene || entry.Instance != player.Instance)
+        {
+            Log.Debug($"Ignoring {packet} from client {from.Id} for an unavailable, out-of-room, or non-owned object {trackedId}.");
+            return;
+        }
+        if (!_passMap.TryGetValue((int)packet, out int serverPacketId))
+            throw new InvalidOperationException($"No server packet mapping exists for tracked-room packet {packet}.");
+
+        byte[] framed = Packet.Create(serverPacketId).WriteRaw(fields).ToFramed();
+        foreach (int otherId in Rooms.In(player.Scene, player.Instance))
+        {
+            if (otherId != player.Id)
+                GetConnection(otherId)?.SendTcp(framed);
+        }
+        _trackedRoomRouted.TryGetValue((int)packet, out long count);
+        _trackedRoomRouted[(int)packet] = count + 1;
+    }
+
     internal void RequestObjectSync(ClientConnection destination)
     {
         if (destination.Player == null) return;
@@ -1387,6 +1419,7 @@ public sealed class GameServer
     public IReadOnlyDictionary<int, long> UnhandledCounts => _unhandled;
     public IReadOnlyDictionary<int, long> PassthroughCounts => _passthrough;
     public IReadOnlyDictionary<int, long> ControllerRoutedCounts => _controllerRouted;
+    public IReadOnlyDictionary<int, long> TrackedRoomRoutedCounts => _trackedRoomRouted;
     public IReadOnlyDictionary<int, long> CustomPacketCounts => _customPackets;
     /// <summary>Negotiated custom packet types (handler ID -> wire index), ordered by index.</summary>
     public IReadOnlyDictionary<string, int> RegisteredCustomPacketTypes =>
