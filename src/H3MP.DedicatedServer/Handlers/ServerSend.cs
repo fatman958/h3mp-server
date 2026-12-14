@@ -128,7 +128,7 @@ internal static class ServerSend
         var p = Packet.Create(ServerPackets.initTNHInstances);
         p.Write(s.TNHSessions.Count);
         foreach (var session in s.TNHSessions.Values)
-            WriteTNHSession(p, session, full: false);
+            WriteTNHSession(p, session, full: true);
         To(to, p);
     }
 

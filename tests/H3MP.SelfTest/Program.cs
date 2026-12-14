@@ -789,7 +789,38 @@ try
 
         var (C, _) = await Join(port, "charlie", "Sandbox", 0);
         var initList = await C.ExpectTcp(ServerPackets.initTNHInstances);
-        Check(initList.I() > 0, "late join receives the existing TNH session snapshot");
+        int snapshotCount = initList.I();
+        bool fullSnapshotValid = snapshotCount > 0;
+        for (int i = 0; i < snapshotCount; i++)
+        {
+            int snapshotInstance = initList.I();
+            _ = initList.B();
+            for (int setting = 0; setting < 11; setting++) _ = initList.I();
+            _ = initList.S();
+            int playerCount = initList.I();
+            for (int player = 0; player < playerCount; player++) _ = initList.I();
+            _ = initList.I();
+            _ = initList.I();
+            int activeCount = initList.I();
+            for (int player = 0; player < activeCount; player++) _ = initList.I();
+            int playedCount = initList.I();
+            for (int player = 0; player < playedCount; player++) _ = initList.I();
+            int deadCount = initList.I();
+            for (int player = 0; player < deadCount; player++) _ = initList.I();
+            _ = initList.I();
+            _ = initList.B();
+            _ = initList.I();
+            _ = initList.I();
+            _ = initList.Sh();
+            int supplyCount = initList.I();
+            for (int supply = 0; supply < supplyCount; supply++) _ = initList.I();
+            int barrierCount = initList.I();
+            for (int barrier = 0; barrier < barrierCount; barrier++) _ = initList.I();
+            int prefabCount = initList.I();
+            for (int prefab = 0; prefab < prefabCount; prefab++) _ = initList.I();
+            fullSnapshotValid &= snapshotInstance == tnhInstance;
+        }
+        Check(fullSnapshotValid, "late join receives the full existing TNH session snapshot");
         await A.ExpectTcp(ServerPackets.spawnPlayer);
         await B.ExpectTcp(ServerPackets.spawnPlayer);
         await A.ExpectTcp(ServerPackets.updateRequest);
