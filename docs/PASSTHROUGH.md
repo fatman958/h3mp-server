@@ -14,6 +14,7 @@ breakable-glass and known object-damage packets are sent to the tracked object's
 `roundSplode`, `LAPD2019LoadBattery`, `LAPD2019ExtractBattery`, `sosigVaporize`,
 `autoMeaterSetState`, `autoMeaterSetBladesActive`,
 `sosigSetIFF`, `sosigSetOriginalIFF`,
+`sosigSetBodyState`, `sosigSpeakState`,
 `weaponFire`, `remoteGunChamber`, `chamberRound`, `speedloaderChamberLoad`,
 `magazineAddRound`, `clipAddRound`,
 `attachableFirearmFire`, `sosigWeaponFire`, `carlGustafLatchSate`,

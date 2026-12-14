@@ -1686,6 +1686,23 @@ try
                   $"a non-controller cannot spoof Sosig {label} changes");
         }
 
+        foreach (var (clientPacket, serverPacket, label) in new[]
+        {
+            (ClientPackets.sosigSetBodyState, ServerPackets.sosigSetBodyState, "body-state"),
+            (ClientPackets.sosigSpeakState, ServerPackets.sosigSpeakState, "speech-state"),
+        })
+        {
+            var statePacket = new W(clientPacket).I(trackedId).By(2).Framed();
+            await A.SendTcp(statePacket);
+            var state = await B.ExpectTcp(serverPacket);
+            Check(state.I() == trackedId && state.By() == 2 &&
+                  state.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"Sosig {label} changes relay without owner echo");
+            await B.SendTcp(statePacket);
+            Check((await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"a non-controller cannot spoof Sosig {label} changes");
+        }
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

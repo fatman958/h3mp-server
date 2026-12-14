@@ -32,8 +32,10 @@ internal sealed class ClientHandlers
         Register(ClientPackets.LAPD2019LoadBattery, LAPD2019LoadBattery);
         Register(ClientPackets.LAPD2019ExtractBattery, LAPD2019ExtractBattery);
         Register(ClientPackets.sosigVaporize, SosigVaporize);
-        Register(ClientPackets.sosigSetIFF, (s, c, p) => SosigIFF(s, c, p, ClientPackets.sosigSetIFF));
-        Register(ClientPackets.sosigSetOriginalIFF, (s, c, p) => SosigIFF(s, c, p, ClientPackets.sosigSetOriginalIFF));
+        Register(ClientPackets.sosigSetIFF, (s, c, p) => SosigByteState(s, c, p, ClientPackets.sosigSetIFF));
+        Register(ClientPackets.sosigSetOriginalIFF, (s, c, p) => SosigByteState(s, c, p, ClientPackets.sosigSetOriginalIFF));
+        Register(ClientPackets.sosigSetBodyState, (s, c, p) => SosigByteState(s, c, p, ClientPackets.sosigSetBodyState));
+        Register(ClientPackets.sosigSpeakState, (s, c, p) => SosigByteState(s, c, p, ClientPackets.sosigSpeakState));
         Register(ClientPackets.autoMeaterSetState, AutoMeaterSetState);
         Register(ClientPackets.autoMeaterSetBladesActive, AutoMeaterSetBladesActive);
         Register(ClientPackets.weaponFire, WeaponFire);
@@ -472,7 +474,7 @@ internal sealed class ClientHandlers
         s.RelayTrackedRoomPacket(c, ClientPackets.sosigVaporize, trackedId, fields);
     }
 
-    private static void SosigIFF(GameServer s, ClientConnection c, Packet p, ClientPackets packet)
+    private static void SosigByteState(GameServer s, ClientConnection c, Packet p, ClientPackets packet)
     {
         byte[] fields = p.PeekRemaining().ToArray();
         int trackedId = p.ReadInt();
