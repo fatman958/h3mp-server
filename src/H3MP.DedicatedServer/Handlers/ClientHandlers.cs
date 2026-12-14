@@ -29,6 +29,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.playerDamage, PlayerDamage);
         Register(ClientPackets.breakableGlassDamage, BreakableGlassDamage);
         Register(ClientPackets.weaponFire, WeaponFire);
+        Register(ClientPackets.remoteGunChamber, RemoteGunChamber);
         foreach (var packet in new[]
         {
             ClientPackets.sosigLinkDamage,
@@ -412,6 +413,18 @@ internal sealed class ClientHandlers
         float z = p.ReadFloat();
         if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
             throw new ProtocolException("non-finite vector in weaponFire.");
+    }
+
+    private static void RemoteGunChamber(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadShort();
+        _ = p.ReadShort();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in remoteGunChamber.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.remoteGunChamber, trackedId, fields);
     }
 
     private static void AddInstance(GameServer s, ClientConnection c, Packet p)
