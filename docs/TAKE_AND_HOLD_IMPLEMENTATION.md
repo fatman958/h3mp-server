@@ -59,6 +59,23 @@ Validation for this commit:
 - `H3MP.LaserSyncTest`: 29/29 checks passed.
 - `git diff --check`: passed.
 
+## Emulator verification step
+
+Commit `0d85365` (`test: add Take and Hold emulator smoke check`) added opt-in
+`--test-tnh` support to `tools/H3MP.ClientEmulator`.
+
+- The emulator now declares the TNH client/server packet IDs and observes TNH snapshots and events.
+- After peer/object synchronization, client 1 creates a TNH instance and sends session,
+  membership, setting, level, Take-phase, hold-analysis, barrier, death, token, completion,
+  and reset packets.
+- Other emulator clients observe and validate the matching relay responses.
+- A real local-server smoke test with two emulator clients passed:
+  session creation, controller election, active membership, hold analysis, token updates,
+  reset, peer relay, pose relay, and graceful disconnect.
+
+The smoke test is protocol/socket-level only; it does not execute Unity/H3VR TNH gameplay,
+AI, physics, VR UI, or original-game hold objectives.
+
 ## Source verification
 
 - Session and settings payloads: `src/H3MPV2/src/networking/ClientSend.cs`
