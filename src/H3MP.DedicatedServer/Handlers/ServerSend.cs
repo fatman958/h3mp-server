@@ -50,7 +50,10 @@ internal static class ServerSend
             foreach (var instance in scene.Instances)
                 p.Write(instance.Key).Write(instance.Value!.Original).Write(instance.Value.Index);
         }
-        p.Write(0);    // registered custom packet IDs (mod API); none advertised
+        var customTypes = s.RegisteredCustomPacketTypes;
+        p.Write(customTypes.Count);
+        foreach (var kvp in customTypes)
+            p.Write(kvp.Key).Write(kvp.Value);
         p.Write(s.SpectatorHosts.Count);
         foreach (int host in s.SpectatorHosts)
             p.Write(host);
@@ -140,6 +143,9 @@ internal static class ServerSend
 
     private static void TNHToAll(GameServer s, Packet packet)
         => ToAll(s, packet);
+
+    public static void RegisterCustomPacketType(GameServer s, string handlerID, int index)
+        => ToAll(s, Packet.Create(ServerPackets.registerCustomPacketType).Write(handlerID).Write(index));
 
     public static void SpectatorHost(GameServer s, int clientId, bool enabled)
         => TNHToAll(s, Packet.Create(ServerPackets.spectatorHost).Write(clientId).Write(enabled));

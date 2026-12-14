@@ -113,6 +113,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.shatterableCrateSetUsesLoot, ShatterableCrateSetUsesLoot);
         Register(ClientPackets.shatterableCrateDamage, ShatterableCrateDamage);
         Register(ClientPackets.shatterableCrateDestroy, ShatterableCrateDestroy);
+        Register(ClientPackets.registerCustomPacketType, RegisterCustomPacketType);
     }
 
     private void Register(ClientPackets id, Action<GameServer, ClientConnection, Packet> h)
@@ -894,6 +895,19 @@ internal sealed class ClientHandlers
         int trackedId = p.ReadInt();
         if (trackedId < 0) throw new ProtocolException($"invalid shatterable crate tracked ID {trackedId}.");
         s.RelayRoomPacket(c, (int)packet, p.PeekRemaining(), trackedId);
+    }
+
+    /// <summary>[string handlerID] — requests a custom (mod-API) packet type be negotiated.</summary>
+    private static void RegisterCustomPacketType(GameServer s, ClientConnection c, Packet p)
+    {
+        string handlerID = ReadBounded(p, 256, "custom packet handler ID");
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in registerCustomPacketType.");
+        if (!s.RegisterCustomPacketType(handlerID, out int index, out bool newlyRegistered)) return;
+        if (newlyRegistered)
+        {
+            s.Log.Info($"Client {c.Id} registered custom packet type \"{Logger.Clean(handlerID)}\" at wire index {index}.");
+            ServerSend.RegisterCustomPacketType(s, handlerID, index);
+        }
     }
 
     private static void ReassignSpectatorHost(GameServer s, ClientConnection c, Packet p)

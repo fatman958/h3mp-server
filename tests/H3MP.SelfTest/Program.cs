@@ -748,6 +748,20 @@ try
 
     Section("Take & Hold sessions");
     {
+        await A.SendTcp(new W(ClientPackets.registerCustomPacketType).S("TestCustomPacket").Framed());
+        var aCustom = await A.ExpectTcp(ServerPackets.registerCustomPacketType);
+        var bCustom = await B.ExpectTcp(ServerPackets.registerCustomPacketType);
+        string aHandler = aCustom.S();
+        int aIndex = aCustom.I();
+        Check(aHandler == "TestCustomPacket" && aIndex >= 0 &&
+              bCustom.S() == aHandler && bCustom.I() == aIndex,
+              "custom mod packet types are allocated and relayed consistently");
+
+        await A.SendTcp(new W(ClientPackets.registerCustomPacketType).S("TestCustomPacket").Framed());
+        await Task.Delay(50);
+        Check((await A.Drain(A.Tcp, 150)).Count == 0,
+              "duplicate custom packet registration does not allocate a second index");
+
         var crateCfg = new ServerConfig
         {
             Port = 0,

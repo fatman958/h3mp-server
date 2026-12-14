@@ -4,6 +4,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Net.Sockets;
+using System.Linq;
 using System.Threading.Channels;
 using H3MP.DedicatedServer.Handlers;
 using H3MP.DedicatedServer.Protocol;
@@ -48,6 +49,12 @@ public sealed class GameServer
     private readonly HashSet<int> _availableSpectatorHosts = new();
     private readonly Dictionary<int, int> _spectatorHostByController = new();
     private readonly Dictionary<int, int> _spectatorHostControllers = new();
+    /// <summary>Negotiated custom (mod-API) packet types: handler ID -> assigned wire index.</summary>
+    private readonly Dictionary<string, int> _customPacketTypes = new();
+    /// <summary>Reverse lookup: wire index -> handler ID.</summary>
+    private readonly Dictionary<int, string> _customPacketTypeByIndex = new();
+    private int _nextCustomPacketIndex;
+    private readonly Dictionary<int, long> _customPackets = new();
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<int, long> _passthrough = new();
     private readonly Dictionary<int, long> _controllerRouted = new();
@@ -798,8 +805,9 @@ public sealed class GameServer
 
         if (id < 0)
         {
-            // Custom (mod-API) packet IDs are negotiated in the welcome packet; we advertise none.
-            Log.Debug($"Ignoring custom packet {id} from client {conn.Id}");
+            // Custom (mod-API) packet IDs negotiated via registerCustomPacketType.
+            if (TryHandleCustomPacket(conn, id, p)) return;
+            Log.Debug($"Ignoring unregistered custom packet {id} from client {conn.Id}");
             return;
         }
 
@@ -871,6 +879,77 @@ public sealed class GameServer
                     target.SendTcp(framed);
             }
         }
+        return true;
+    }
+
+    /// <summary>
+    /// Routes a negotiated custom (mod-API) packet to the other players in the sender's room.
+    /// Wire layout: id == -1 carries [string handlerID][payload]; id <= -2 is an indexed custom
+    /// packet where index = id * -1 - 2. The wire ID is preserved on relay so receiving clients
+    /// can resolve it to their handler via the welcome/advertised mapping.
+    /// </summary>
+    private bool TryHandleCustomPacket(ClientConnection conn, int id, Packet p)
+    {
+        if (conn.Player == null) return false;
+
+        int index;
+        int wireId;
+        if (id == -1)
+        {
+            // Named custom packet: [string handlerID][payload].
+            if (p.UnreadLength < 4) return false;
+            string handlerID = p.ReadString();
+            if (handlerID.Length > 256) return false;
+            if (!_customPacketTypes.TryGetValue(handlerID, out index)) return false;
+            wireId = index * -1 - 2;
+        }
+        else
+        {
+            // Indexed custom packet: id <= -2, index = id * -1 - 2.
+            index = id * -1 - 2;
+            if (!_customPacketTypeByIndex.ContainsKey(index)) return false;
+            wireId = id;
+        }
+
+        _customPackets.TryGetValue(wireId, out long count);
+        _customPackets[wireId] = count + 1;
+
+        RelayCustomPacket(conn, wireId, p.PeekRemaining().ToArray());
+        return true;
+    }
+
+    private void RelayCustomPacket(ClientConnection from, int wireId, byte[] body)
+    {
+        if (from.Player == null) return;
+        var room = Rooms.In(from.Player.Scene, from.Player.Instance);
+        byte[] framed = Packet.Create(wireId).WriteRaw(body).ToFramed();
+        foreach (int other in room)
+        {
+            if (other == from.Id) continue;
+            var target = GetConnection(other);
+            if (target == null) continue;
+            target.SendTcp(framed);
+        }
+    }
+
+    /// <summary>
+    /// Registers (idempotently) a custom packet type requested by a client. Returns the assigned
+    /// wire index and whether this was a fresh registration that must be advertised to all clients.
+    /// </summary>
+    internal bool RegisterCustomPacketType(string handlerID, out int index, out bool newlyRegistered)
+    {
+        index = -1;
+        newlyRegistered = false;
+        if (string.IsNullOrEmpty(handlerID) || handlerID.Length > 256) return false;
+        if (_customPacketTypes.TryGetValue(handlerID, out index))
+        {
+            newlyRegistered = false;
+            return true;
+        }
+        index = _nextCustomPacketIndex++;
+        _customPacketTypes[handlerID] = index;
+        _customPacketTypeByIndex[index] = handlerID;
+        newlyRegistered = true;
         return true;
     }
 
@@ -1309,6 +1388,10 @@ public sealed class GameServer
     public IReadOnlyDictionary<int, long> UnhandledCounts => _unhandled;
     public IReadOnlyDictionary<int, long> PassthroughCounts => _passthrough;
     public IReadOnlyDictionary<int, long> ControllerRoutedCounts => _controllerRouted;
+    public IReadOnlyDictionary<int, long> CustomPacketCounts => _customPackets;
+    /// <summary>Negotiated custom packet types (handler ID -> wire index), ordered by index.</summary>
+    public IReadOnlyDictionary<string, int> RegisteredCustomPacketTypes =>
+        _customPacketTypes.OrderBy(kvp => kvp.Value).ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
 
     private void ReleaseObjectsForClient(int clientId, string scene, int instance)
     {
