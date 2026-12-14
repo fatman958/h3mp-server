@@ -32,6 +32,8 @@ internal sealed class ClientHandlers
         Register(ClientPackets.LAPD2019LoadBattery, LAPD2019LoadBattery);
         Register(ClientPackets.LAPD2019ExtractBattery, LAPD2019ExtractBattery);
         Register(ClientPackets.sosigVaporize, SosigVaporize);
+        Register(ClientPackets.sosigSetIFF, (s, c, p) => SosigIFF(s, c, p, ClientPackets.sosigSetIFF));
+        Register(ClientPackets.sosigSetOriginalIFF, (s, c, p) => SosigIFF(s, c, p, ClientPackets.sosigSetOriginalIFF));
         Register(ClientPackets.autoMeaterSetState, AutoMeaterSetState);
         Register(ClientPackets.autoMeaterSetBladesActive, AutoMeaterSetBladesActive);
         Register(ClientPackets.weaponFire, WeaponFire);
@@ -468,6 +470,17 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in sosigVaporize.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.sosigVaporize, trackedId, fields);
+    }
+
+    private static void SosigIFF(GameServer s, ClientConnection c, Packet p, ClientPackets packet)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadByte();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException($"trailing bytes in {packet}.");
+
+        s.RelayTrackedRoomPacket(c, packet, trackedId, fields);
     }
 
     private static void AutoMeaterSetState(GameServer s, ClientConnection c, Packet p)

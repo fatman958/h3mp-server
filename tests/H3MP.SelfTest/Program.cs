@@ -1669,6 +1669,23 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "a non-controller cannot spoof AutoMeater blade activation");
 
+        foreach (var (clientPacket, serverPacket, label) in new[]
+        {
+            (ClientPackets.sosigSetIFF, ServerPackets.sosigSetIFF, "current IFF"),
+            (ClientPackets.sosigSetOriginalIFF, ServerPackets.sosigSetOriginalIFF, "original IFF"),
+        })
+        {
+            var setIFFPacket = new W(clientPacket).I(trackedId).By(4).Framed();
+            await A.SendTcp(setIFFPacket);
+            var setIFF = await B.ExpectTcp(serverPacket);
+            Check(setIFF.I() == trackedId && setIFF.By() == 4 &&
+                  setIFF.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"Sosig {label} changes relay without owner echo");
+            await B.SendTcp(setIFFPacket);
+            Check((await A.Drain(A.Tcp, 100)).Count == 0,
+                  $"a non-controller cannot spoof Sosig {label} changes");
+        }
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
