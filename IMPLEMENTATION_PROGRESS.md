@@ -6,7 +6,7 @@ Statuses describe verified implementation, not feature ideas.
 ## Baseline
 
 - Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
-- H3MP.SelfTest passes 320/320 and H3MP.LaserSyncTest passes 29/29.
+- H3MP.SelfTest passes 331/331 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 
@@ -30,6 +30,7 @@ Statuses describe verified implementation, not feature ideas.
 | TNH session creation | COMPLETED | Create allocated instances and broadcast snapshot | Added |
 | TNH membership | COMPLETED | Active/played/dead player sets and leave cleanup | Added |
 | TNH settings | COMPLETED | Progression, equipment, health, target, AI, radar, spawner, backpack, multiplier, reload, seed, level ID | Added |
+| TNH authority | COMPLETED | Host-only settings/controller assignment; controller/initializer-only run state; revive allowed only by the player, host, or controller; member requests routed only to the controller; closed sessions reject new members after the host starts | 331/331 self-tests |
 | TNH level/phase/hold | COMPLETED | Level, Take/Hold/complete/fail, hold analysis/barriers/encryption | Added |
 | TNH death/token/reset/revive | COMPLETED | State updates and compatible relays | Added |
 | TNH late-join snapshots | COMPLETED | Full `ReadTNHInstance(true)` compatible snapshot | Added |

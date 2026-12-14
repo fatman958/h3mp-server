@@ -296,6 +296,14 @@ internal static class ServerSend
     public static void TNHHoldBeginChallenge(GameServer s, int instance, bool fromController)
         => TNHToAll(s, Packet.Create(ServerPackets.TNHHoldBeginChallenge).Write(instance).Write(fromController));
 
+    public static bool TNHHoldBeginChallengeRequest(GameServer s, int controller, int instance)
+    {
+        var connection = s.GetConnection(controller);
+        if (connection is null) return false;
+        To(connection, Packet.Create(ServerPackets.TNHHoldBeginChallenge).Write(instance).Write(false));
+        return true;
+    }
+
     public static void TNHSetLevel(GameServer s, int instance, int level)
         => TNHToAll(s, Packet.Create(ServerPackets.TNHSetLevel).Write(instance).Write(level));
 
@@ -362,6 +370,14 @@ internal static class ServerSend
 
     public static void TNHHostStartHold(GameServer s, int instance)
         => TNHToAll(s, Packet.Create(ServerPackets.TNHHostStartHold).Write(instance));
+
+    public static bool TNHHostStartHoldRequest(GameServer s, int controller, int instance)
+    {
+        var connection = s.GetConnection(controller);
+        if (connection is null) return false;
+        To(connection, Packet.Create(ServerPackets.TNHHostStartHold).Write(instance));
+        return true;
+    }
 
     /// <summary>
     /// Relay a client's pose to everyone in its scene+instance over UDP. Upstream re-stamps the packet

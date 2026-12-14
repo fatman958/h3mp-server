@@ -922,18 +922,32 @@ try
               bPlaying.I() == A.Id && bPlaying.I() == tnhInstance,
               "player joins the active TNH membership");
 
+        await B.SendTcp(new W(ClientPackets.addTNHCurrentlyPlaying).I(tnhInstance).Framed());
+        var aBPlaying = await A.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying);
+        var bBPlaying = await B.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying);
+        Check(aBPlaying.I() == B.Id && aBPlaying.I() == tnhInstance &&
+              bBPlaying.I() == B.Id && bBPlaying.I() == tnhInstance,
+              "second player joins the same active TNH membership");
+
+        await B.SendTcp(new W(ClientPackets.TNHHoldBeginChallenge).I(tnhInstance).B(false).Framed());
+        var challengeRequest = await A.ExpectTcp(ServerPackets.TNHHoldBeginChallenge);
+        Check(challengeRequest.I() == tnhInstance && !challengeRequest.B() &&
+              await OnLoop(server, () => !server.TNHSessions[tnhInstance].HoldOngoing) &&
+              (await B.Drain(B.Tcp, 100)).Count == 0,
+              "non-controller hold challenge requests are routed only to the controller");
+
+        await B.SendTcp(new W(ClientPackets.TNHHostStartHold).I(tnhInstance).Framed());
+        Check((await A.ExpectTcp(ServerPackets.TNHHostStartHold)).I() == tnhInstance &&
+              await OnLoop(server, () => !server.TNHSessions[tnhInstance].HoldOngoing) &&
+              (await B.Drain(B.Tcp, 100)).Count == 0,
+              "non-controller start-hold requests do not mutate or broadcast authoritative state");
+
         await A.SendTcp(new W(ClientPackets.requestTNHInit).I(tnhInstance).Framed());
         var aInitializer = await A.ExpectTcp(ServerPackets.TNHInitializer);
         var bInitializer = await B.ExpectTcp(ServerPackets.TNHInitializer);
         Check(aInitializer.I() == tnhInstance && aInitializer.I() == A.Id &&
               bInitializer.I() == tnhInstance && bInitializer.I() == A.Id,
               "first TNH initializer request assigns the requesting player");
-
-        await B.SendTcp(new W(ClientPackets.requestTNHInit).I(tnhInstance).Framed());
-        await B.SendTcp(new W(ClientPackets.TNHInit).I(tnhInstance).Framed());
-        await Task.Delay(50);
-        Check((await B.Drain(B.Tcp, 150)).Count == 0,
-              "duplicate initialization requests and wrong initializer signals are ignored");
 
         await A.SendTcp(new W(ClientPackets.TNHInit).I(tnhInstance).Framed());
         var aInitComplete = await A.ExpectTcp(ServerPackets.TNHInitializer);
@@ -1040,10 +1054,91 @@ try
             fullSnapshotValid &= snapshotInstance == tnhInstance;
         }
         Check(fullSnapshotValid, "late join receives the full existing TNH session snapshot");
+        Check((await C.ExpectTcp(ServerPackets.addInstance)).I() == allocatedInstanceA,
+              "late join receives the existing standalone instance");
         await A.ExpectTcp(ServerPackets.spawnPlayer);
         await B.ExpectTcp(ServerPackets.spawnPlayer);
         await A.ExpectTcp(ServerPackets.updateRequest);
         await B.ExpectTcp(ServerPackets.updateRequest);
+
+        await C.SendTcp(new W(ClientPackets.addTNHCurrentlyPlaying).I(tnhInstance).Framed());
+        Check((await A.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying)).I() == C.Id &&
+              (await B.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying)).I() == C.Id &&
+              (await C.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying)).I() == C.Id,
+              "late join can enter the active TNH membership");
+
+        await A.SendTcp(new W(ClientPackets.setTNHController).I(tnhInstance).I(A.Id).Framed());
+        Check((await A.ExpectTcp(ServerPackets.setTNHController)).I() == tnhInstance &&
+              (await B.ExpectTcp(ServerPackets.setTNHController)).I() == tnhInstance &&
+              (await C.ExpectTcp(ServerPackets.setTNHController)).I() == tnhInstance,
+              "TNH host may assign the active controller");
+
+        await C.SendTcp(new W(ClientPackets.setTNHController).I(tnhInstance).I(C.Id).Framed());
+        await C.SendTcp(new W(ClientPackets.setTNHProgression).I(99).I(tnhInstance).Framed());
+        await C.SendTcp(new W(ClientPackets.TNHAddTokens).I(tnhInstance).I(50).Framed());
+        await C.SendTcp(new W(ClientPackets.resetTNH).I(tnhInstance).Framed());
+        await C.SendTcp(new W(ClientPackets.requestTNHInit).I(tnhInstance).Framed());
+        await C.SendTcp(new W(ClientPackets.TNHInit).I(tnhInstance).Framed());
+        await Task.Delay(50);
+        Check(await OnLoop(server, () =>
+                  server.TNHSessions[tnhInstance].Controller == A.Id &&
+                  server.TNHSessions[tnhInstance].ProgressionSetting == 2 &&
+                  server.TNHSessions[tnhInstance].TokenCount == 0 &&
+                  server.TNHSessions[tnhInstance].Initializer == -1 &&
+                  !server.TNHSessions[tnhInstance].InitializationRequested) &&
+              (await A.Drain(A.Tcp, 100)).Count == 0 &&
+              (await B.Drain(B.Tcp, 100)).Count == 0 &&
+              (await C.Drain(C.Tcp, 100)).Count == 0,
+              "non-host members cannot change the controller, settings, tokens, reset, or initialization");
+
+        await A.SendTcp(new W(ClientPackets.TNHPlayerDied).I(tnhInstance).I(A.Id).Framed());
+        await A.ExpectTcp(ServerPackets.TNHPlayerDied);
+        await B.ExpectTcp(ServerPackets.TNHPlayerDied);
+        await C.ExpectTcp(ServerPackets.TNHPlayerDied);
+        await C.SendTcp(new W(ClientPackets.reviveTNHPlayer).I(A.Id).I(tnhInstance).Framed());
+        await Task.Delay(50);
+        Check(await OnLoop(server, () => server.TNHSessions[tnhInstance].Dead.Contains(A.Id)) &&
+              (await A.Drain(A.Tcp, 100)).Count == 0 &&
+              (await B.Drain(B.Tcp, 100)).Count == 0 &&
+              (await C.Drain(C.Tcp, 100)).Count == 0,
+              "non-controller members cannot revive another TNH player");
+
+        await A.SendTcp(new W(ClientPackets.reviveTNHPlayer).I(A.Id).I(tnhInstance).Framed());
+        var aRevived = await A.ExpectTcp(ServerPackets.reviveTNHPlayer);
+        var bRevived = await B.ExpectTcp(ServerPackets.reviveTNHPlayer);
+        var cRevived = await C.ExpectTcp(ServerPackets.reviveTNHPlayer);
+        Check(aRevived.I() == A.Id && aRevived.I() == tnhInstance &&
+              bRevived.I() == A.Id && bRevived.I() == tnhInstance &&
+              cRevived.I() == A.Id && cRevived.I() == tnhInstance,
+              "players may report their own TNH revival");
+
+        await A.SendTcp(new W(ClientPackets.addTNHInstance)
+            .I(A.Id).B(false).I(1).I(2).I(3).I(4).I(5).I(6).I(7).I(8).I(9).I(10).I(1234)
+            .S("PrivateLevel").Framed());
+        int privateInstance = (await A.ExpectTcp(ServerPackets.addTNHInstance)).I();
+        Check((await B.ExpectTcp(ServerPackets.addTNHInstance)).I() == privateInstance &&
+              (await C.ExpectTcp(ServerPackets.addTNHInstance)).I() == privateInstance,
+              "private TNH session is announced to connected clients");
+
+        await A.SendTcp(new W(ClientPackets.addTNHCurrentlyPlaying).I(privateInstance).Framed());
+        Check((await A.ExpectTcp(ServerPackets.setTNHController)).I() == privateInstance &&
+              (await B.ExpectTcp(ServerPackets.setTNHController)).I() == privateInstance &&
+              (await C.ExpectTcp(ServerPackets.setTNHController)).I() == privateInstance &&
+              (await A.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying)).I() == A.Id &&
+              (await B.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying)).I() == A.Id &&
+              (await C.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying)).I() == A.Id,
+              "private TNH host starts the session");
+
+        await C.SendTcp(new W(ClientPackets.addTNHCurrentlyPlaying).I(privateInstance).Framed());
+        await Task.Delay(50);
+        Check(await OnLoop(server, () =>
+                  !server.TNHSessions[privateInstance].PlayerIds.Contains(C.Id) &&
+                  !server.TNHSessions[privateInstance].CurrentlyPlaying.Contains(C.Id)) &&
+              (await A.Drain(A.Tcp, 100)).Count == 0 &&
+              (await B.Drain(B.Tcp, 100)).Count == 0 &&
+              (await C.Drain(C.Tcp, 100)).Count == 0,
+              "closed TNH sessions reject members attempting to join after the host starts");
+
         C.Dispose();
         await A.ExpectTcp(ServerPackets.clientDisconnect);
         await B.ExpectTcp(ServerPackets.clientDisconnect);

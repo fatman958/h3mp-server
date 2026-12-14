@@ -210,6 +210,38 @@ internal sealed class ClientHandlers
             throw new ProtocolException($"player {playerId} is not in TNH instance {session.Instance}.");
     }
 
+    private static void RequireHost(TNHSession session, int playerId)
+    {
+        RequireMember(session, playerId);
+        if (session.HostId != playerId)
+            throw new ProtocolException($"player {playerId} is not host of TNH instance {session.Instance}.");
+    }
+
+    private static void RequireController(TNHSession session, int playerId)
+    {
+        RequireMember(session, playerId);
+        if (session.Controller != playerId || !session.CurrentlyPlaying.Contains(playerId))
+            throw new ProtocolException($"player {playerId} is not controller of TNH instance {session.Instance}.");
+    }
+
+    private static void RequireInitializer(TNHSession session, int playerId)
+    {
+        RequireMember(session, playerId);
+        if (session.Initializer != playerId || !session.InitializationRequested)
+            throw new ProtocolException($"player {playerId} is not the active initializer of TNH instance {session.Instance}.");
+    }
+
+    private static void RequireControllerOrInitializer(TNHSession session, int playerId)
+    {
+        if (session.Controller == playerId)
+        {
+            RequireController(session, playerId);
+            return;
+        }
+
+        RequireInitializer(session, playerId);
+    }
+
     private static int ReadBoundedSetting(Packet p, string name, int min = -1, int max = 1_000_000)
     {
         int value = p.ReadInt();
@@ -924,8 +956,12 @@ internal sealed class ClientHandlers
     {
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in addTNHCurrentlyPlaying.");
-        if (s.TryGetTNHSession(instance, out var existing) && existing.CurrentlyPlaying.Contains(c.Id))
+        if (!s.TryGetTNHSession(instance, out var session))
+            throw new ProtocolException($"unknown TNH instance {instance}.");
+        if (session.CurrentlyPlaying.Contains(c.Id))
             return;
+        if (!session.LetPeopleJoin && session.CurrentlyPlaying.Count > 0 && c.Id != session.HostId)
+            throw new ProtocolException($"TNH instance {instance} is closed to new players.");
         if (!s.AddTNHPlayer(instance, c.Id)) throw new ProtocolException($"unknown TNH instance {instance}.");
         ServerSend.AddTNHCurrentlyPlaying(s, instance, c.Id);
     }
@@ -991,7 +1027,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException($"trailing bytes in {packetName}.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireHost(session, c.Id);
         apply(session, value);
         relay(s, instance, value);
     }
@@ -1002,7 +1038,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in setTNHLevelID.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireHost(session, c.Id);
         session.LevelId = levelId;
         ServerSend.SetTNHLevelId(s, instance, levelId);
     }
@@ -1013,8 +1049,9 @@ internal sealed class ClientHandlers
         int controller = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in setTNHController.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
-        RequireMember(session, controller);
+        RequireHost(session, c.Id);
+        if (!session.CurrentlyPlaying.Contains(controller))
+            throw new ProtocolException($"player {controller} is not active in TNH instance {instance}.");
         session.Controller = controller;
         ServerSend.SetTNHController(s, instance, controller);
     }
@@ -1039,9 +1076,8 @@ internal sealed class ClientHandlers
         if (amount < -1_000_000 || amount > 1_000_000)
             throw new ProtocolException($"invalid TNH token amount {amount}.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
-        if (session.Controller == c.Id)
-            session.TokenCount = Math.Max(0, session.TokenCount + amount);
+        RequireController(session, c.Id);
+        session.TokenCount = Math.Max(0, session.TokenCount + amount);
         ServerSend.TNHAddTokens(s, instance, amount);
     }
 
@@ -1052,7 +1088,7 @@ internal sealed class ClientHandlers
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSosigKill.");
         if (trackedId < 0) throw new ProtocolException("negative tracked-ID in TNHSosigKill.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         ServerSend.TNHSosigKill(s, instance, trackedId);
     }
 
@@ -1063,7 +1099,7 @@ internal sealed class ClientHandlers
         int holdIndex = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldPointSystemNode.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireControllerOrInitializer(session, c.Id);
         session.Level = level;
         session.HoldIndex = holdIndex;
         ServerSend.TNHHoldPointSystemNode(s, instance, level, holdIndex);
@@ -1076,8 +1112,17 @@ internal sealed class ClientHandlers
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldBeginChallenge.");
         var session = RequireTNH(s, instance);
         RequireMember(session, c.Id);
-        if (session.Controller != c.Id && fromController)
-            throw new ProtocolException($"client {c.Id} is not TNH controller {session.Controller}.");
+        if (!fromController)
+        {
+            if (session.Controller == c.Id)
+                throw new ProtocolException($"TNH controller {c.Id} cannot submit a controller-request packet.");
+            RequireController(session, session.Controller);
+            if (!ServerSend.TNHHoldBeginChallengeRequest(s, session.Controller, instance))
+                throw new ProtocolException($"TNH controller {session.Controller} is not connected.");
+            return;
+        }
+
+        RequireController(session, c.Id);
         session.HoldOngoing = true;
         session.HoldState = 0;
         ServerSend.TNHHoldBeginChallenge(s, instance, fromController);
@@ -1089,7 +1134,7 @@ internal sealed class ClientHandlers
         int level = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSetLevel.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         if (level < -1 || level > 1000) throw new ProtocolException($"invalid TNH level {level}.");
         session.Level = level;
         ServerSend.TNHSetLevel(s, instance, level);
@@ -1111,7 +1156,8 @@ internal sealed class ClientHandlers
         bool init = p.ReadBool();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSetPhaseTake.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        if (init) RequireInitializer(session, c.Id);
+        else RequireController(session, c.Id);
         session.HoldIndex = holdIndex;
         session.Phase = 1;
         session.ActiveSupplyPointIndices.Clear();
@@ -1126,7 +1172,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, "TNHHoldCompletePhase");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.HoldState = 3;
         session.RaisedBarriers.Clear();
         session.RaisedBarrierPrefabIndices.Clear();
@@ -1137,7 +1183,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, "TNHHoldPointFailOut");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.HoldOngoing = false;
         session.HoldState = 0;
         ServerSend.TNHHoldPointFailOut(s, instance);
@@ -1147,7 +1193,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, "TNHHoldPointBeginPhase");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.HoldOngoing = true;
         session.HoldState = 0;
         ServerSend.TNHHoldPointBeginPhase(s, instance);
@@ -1157,7 +1203,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, "TNHHoldPointCompleteHold");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.HoldOngoing = false;
         session.HoldState = 0;
         ServerSend.TNHHoldPointCompleteHold(s, instance);
@@ -1167,7 +1213,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, "TNHSetPhaseComplete");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.ResetRun();
         ServerSend.TNHSetPhaseComplete(s, instance);
     }
@@ -1179,7 +1225,7 @@ internal sealed class ClientHandlers
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSetPhase.");
         if (phase < 0 || phase > 100) throw new ProtocolException($"invalid TNH phase {phase}.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireControllerOrInitializer(session, c.Id);
         session.Phase = phase;
         ServerSend.TNHSetPhase(s, instance, phase);
     }
@@ -1189,7 +1235,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, packetName);
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.Phase = phase;
         relay(s, instance);
     }
@@ -1219,7 +1265,7 @@ internal sealed class ClientHandlers
         }
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldPointBeginAnalyzing.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.HoldState = 1;
         session.TickDownToIdentification = countdown;
         session.WarpInData.Clear();
@@ -1238,7 +1284,7 @@ internal sealed class ClientHandlers
         for (int i = 0; i < count; i++) prefabs[i] = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldPointRaiseBarriers.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.RaisedBarriers.Clear();
         session.RaisedBarriers.AddRange(barriers);
         session.RaisedBarrierPrefabIndices.Clear();
@@ -1250,7 +1296,7 @@ internal sealed class ClientHandlers
     {
         int instance = ReadTNHInstancePacket(p, "TNHHoldIdentifyEncryption");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         session.HoldState = 2;
         session.TickDownToFailure = 120f;
         ServerSend.TNHHoldIdentifyEncryption(s, instance);
@@ -1261,6 +1307,8 @@ internal sealed class ClientHandlers
         int instance = ReadTNHInstancePacket(p, "resetTNH");
         var session = RequireTNH(s, instance);
         RequireMember(session, c.Id);
+        if (c.Id != session.HostId)
+            RequireController(session, c.Id);
         session.ResetRun();
         ServerSend.ResetTNH(s, instance);
     }
@@ -1272,6 +1320,8 @@ internal sealed class ClientHandlers
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in reviveTNHPlayer.");
         var session = RequireTNH(s, instance);
         RequireMember(session, c.Id);
+        if (playerId != c.Id && c.Id != session.Controller && c.Id != session.HostId)
+            throw new ProtocolException($"client {c.Id} cannot revive player {playerId} in TNH instance {instance}.");
         if (!session.Dead.Contains(playerId))
             throw new ProtocolException($"TNH player {playerId} is not dead in instance {instance}.");
         session.Dead.Remove(playerId);
@@ -1283,7 +1333,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in requestTNHInit.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
+        RequireController(session, c.Id);
         if (session.Initializer == -1)
         {
             session.Initializer = c.Id;
@@ -1297,9 +1347,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHInit.");
         var session = RequireTNH(s, instance);
-        RequireMember(session, c.Id);
-        if (session.Initializer != c.Id)
-            throw new ProtocolException($"client {c.Id} is not TNH initializer {session.Initializer}.");
+        RequireInitializer(session, c.Id);
         session.InitializationRequested = false;
         ServerSend.TNHInitializer(s, instance, c.Id);
     }
@@ -1309,6 +1357,15 @@ internal sealed class ClientHandlers
         int instance = ReadTNHInstancePacket(p, "TNHHostStartHold");
         var session = RequireTNH(s, instance);
         RequireMember(session, c.Id);
+        if (session.Controller != c.Id)
+        {
+            RequireController(session, session.Controller);
+            if (!ServerSend.TNHHostStartHoldRequest(s, session.Controller, instance))
+                throw new ProtocolException($"TNH controller {session.Controller} is not connected.");
+            return;
+        }
+
+        RequireController(session, c.Id);
         if (session.HoldOngoing) return;
         session.HoldOngoing = true;
         session.HoldState = 0;
