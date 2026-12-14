@@ -1259,6 +1259,20 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "malformed remote-gun chamber updates are rejected");
 
+        var chamberRoundPacket = new W(ClientPackets.chamberRound).I(trackedId).Sh(12).By(3).Framed();
+        await A.SendTcp(chamberRoundPacket);
+        var chamberRound = await B.ExpectTcp(ServerPackets.chamberRound);
+        Check(chamberRound.I() == trackedId && chamberRound.Sh() == 12 &&
+              chamberRound.By() == 3 && chamberRound.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "chamber-round updates preserve the round class and chamber index without owner echo");
+        await B.SendTcp(chamberRoundPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof chamber-round updates");
+        await A.SendTcp(new W(ClientPackets.chamberRound).I(trackedId).Sh(12).By(3).By(1).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "malformed chamber-round updates are rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
