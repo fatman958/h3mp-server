@@ -1494,6 +1494,46 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "malformed Carl Gustaf shell-slide updates are rejected");
 
+        var sightFlipperPacket = new W(ClientPackets.sightFlipperState)
+            .I(trackedId).I(1).B(true).Framed();
+        await A.SendTcp(sightFlipperPacket);
+        var sightFlipper = await B.ExpectTcp(ServerPackets.sightFlipperState);
+        Check(sightFlipper.I() == trackedId && sightFlipper.I() == 1 &&
+              sightFlipper.B() && sightFlipper.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "sight-flipper updates preserve index and aperture without owner echo");
+        await B.SendTcp(sightFlipperPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof sight-flipper updates");
+        await B.SendTcp(new W(ClientPackets.sightFlipperState)
+            .I(trackedId).I(1).B(true).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed sight-flipper updates are rejected");
+        await B.SendTcp(new W(ClientPackets.sightFlipperState)
+            .I(trackedId).I(-1).B(true).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "negative sight-flipper indices are rejected");
+
+        var sightRaiserPacket = new W(ClientPackets.sightRaiserState)
+            .I(trackedId).I(2).By(3).Framed();
+        await A.SendTcp(sightRaiserPacket);
+        var sightRaiser = await B.ExpectTcp(ServerPackets.sightRaiserState);
+        Check(sightRaiser.I() == trackedId && sightRaiser.I() == 2 &&
+              sightRaiser.By() == 3 && sightRaiser.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "sight-raiser updates preserve index and height without owner echo");
+        await B.SendTcp(sightRaiserPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof sight-raiser updates");
+        await B.SendTcp(new W(ClientPackets.sightRaiserState)
+            .I(trackedId).I(2).By(3).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed sight-raiser updates are rejected");
+        await B.SendTcp(new W(ClientPackets.sightRaiserState)
+            .I(trackedId).I(-1).By(3).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "negative sight-raiser indices are rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

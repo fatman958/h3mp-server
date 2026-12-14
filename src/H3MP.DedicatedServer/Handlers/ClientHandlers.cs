@@ -46,6 +46,8 @@ internal sealed class ClientHandlers
         Register(ClientPackets.sosigWeaponFire, SosigWeaponFire);
         Register(ClientPackets.carlGustafLatchSate, CarlGustafLatchState);
         Register(ClientPackets.carlGustafShellSlideSate, CarlGustafShellSlideState);
+        Register(ClientPackets.sightFlipperState, SightFlipperState);
+        Register(ClientPackets.sightRaiserState, SightRaiserState);
         Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
         Register(ClientPackets.gatlingGunFire, GatlingGunFire);
         Register(ClientPackets.flintlockWeaponBurnOffOuter, FlintlockWeaponBurnOffOuter);
@@ -509,6 +511,34 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in carlGustafShellSlideSate.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.carlGustafShellSlideSate, trackedId, fields);
+    }
+
+    private static void SightFlipperState(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        int index = p.ReadInt();
+        _ = p.ReadBool();
+        if (index < 0)
+            throw new ProtocolException("negative index in sightFlipperState.");
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in sightFlipperState.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.sightFlipperState, trackedId, fields);
+    }
+
+    private static void SightRaiserState(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        int index = p.ReadInt();
+        _ = p.ReadByte();
+        if (index < 0)
+            throw new ProtocolException("negative index in sightRaiserState.");
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in sightRaiserState.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.sightRaiserState, trackedId, fields);
     }
 
     private static void AttachableFirearmFire(GameServer s, ClientConnection c, Packet p)

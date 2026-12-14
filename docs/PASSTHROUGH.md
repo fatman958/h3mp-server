@@ -14,7 +14,7 @@ breakable-glass and known object-damage packets are sent to the tracked object's
 `weaponFire`, `remoteGunChamber`, `chamberRound`, `speedloaderChamberLoad`,
 `magazineAddRound`, `clipAddRound`,
 `attachableFirearmFire`, `sosigWeaponFire`, `carlGustafLatchSate`,
-`carlGustafShellSlideSate`,
+`carlGustafShellSlideSate`, `sightFlipperState`, `sightRaiserState`,
 `integratedFirearmFire`, `LAPD2019Fire`, `gatlingGunFire`, `nodeFire`,
 `flintlockWeaponFire`, `flintlockWeaponBurnOffOuter`, `breakActionWeaponFire`, `derringerFire`,
 `revolverFire`, `revolvingShotgunFire`, `singleActionRevolverFire`, `leverActionFirearmFire`,
