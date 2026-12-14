@@ -35,6 +35,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.derringerFire, DerringerFire);
         Register(ClientPackets.revolverFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.revolverFire));
         Register(ClientPackets.revolvingShotgunFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.revolvingShotgunFire));
+        Register(ClientPackets.singleActionRevolverFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.singleActionRevolverFire));
         foreach (var packet in new[]
         {
             ClientPackets.sosigLinkDamage,
