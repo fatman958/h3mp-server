@@ -1554,6 +1554,21 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "malformed round explosions are rejected");
 
+        var extractBatteryPacket = new W(ClientPackets.LAPD2019ExtractBattery)
+            .I(trackedId).Framed();
+        await A.SendTcp(extractBatteryPacket);
+        var extractBattery = await B.ExpectTcp(ServerPackets.LAPD2019ExtractBattery);
+        Check(extractBattery.I() == trackedId && extractBattery.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "LAPD 2019 battery extraction relays without owner echo");
+        await B.SendTcp(extractBatteryPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof LAPD 2019 battery extraction");
+        await B.SendTcp(new W(ClientPackets.LAPD2019ExtractBattery)
+            .I(trackedId).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed LAPD 2019 battery extraction is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

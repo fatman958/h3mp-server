@@ -11,7 +11,7 @@ Object-registry and TNH packets are included as unverified opaque relays.
 
 Several protocol cases have explicit handling instead: player damage is sent only to its target,
 breakable-glass and known object-damage packets are sent to the tracked object's controller, and
-`roundSplode`, `weaponFire`, `remoteGunChamber`, `chamberRound`, `speedloaderChamberLoad`,
+`roundSplode`, `LAPD2019ExtractBattery`, `weaponFire`, `remoteGunChamber`, `chamberRound`, `speedloaderChamberLoad`,
 `magazineAddRound`, `clipAddRound`,
 `attachableFirearmFire`, `sosigWeaponFire`, `carlGustafLatchSate`,
 `carlGustafShellSlideSate`, `sightFlipperState`, `sightRaiserState`,
