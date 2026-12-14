@@ -1301,6 +1301,36 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "a non-controller cannot spoof derringer shots");
 
+        var revolverPacket = new W(ClientPackets.revolverFire).I(trackedId)
+            .Sh(17).Sh(18).By(2).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(revolverPacket);
+        var revolver = await B.ExpectTcp(ServerPackets.revolverFire);
+        Check(revolver.I() == trackedId && revolver.Sh() == 17 && revolver.Sh() == 18 &&
+              revolver.By() == 2 && revolver.By() == 1 &&
+              revolver.F() == 1 && revolver.F() == 2 && revolver.F() == 3 &&
+              revolver.F() == 4 && revolver.F() == 5 && revolver.F() == 6 &&
+              revolver.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "revolver shots are relayed to the room without echoing to their owner");
+        await B.SendTcp(revolverPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof revolver shots");
+
+        var revolvingShotgunPacket = new W(ClientPackets.revolvingShotgunFire).I(trackedId)
+            .Sh(19).Sh(20).By(3).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(revolvingShotgunPacket);
+        var revolvingShotgun = await B.ExpectTcp(ServerPackets.revolvingShotgunFire);
+        Check(revolvingShotgun.I() == trackedId && revolvingShotgun.Sh() == 19 &&
+              revolvingShotgun.Sh() == 20 && revolvingShotgun.By() == 3 &&
+              revolvingShotgun.By() == 1 && revolvingShotgun.F() == 1 &&
+              revolvingShotgun.F() == 2 && revolvingShotgun.F() == 3 &&
+              revolvingShotgun.F() == 4 && revolvingShotgun.F() == 5 &&
+              revolvingShotgun.F() == 6 && revolvingShotgun.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "revolving-shotgun shots are relayed to the room without echoing to their owner");
+        await B.SendTcp(revolvingShotgunPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof revolving-shotgun shots");
+
         A.SendUdpBatched(new W(ClientPackets.trackedObjects).Raw(new byte[] { 1 }).I(trackedId)
             .Raw(new byte[] { 0xAA }).Framed());
         var trackedUpdate = await TestClient.Next(B.Udp, 500);
@@ -1335,13 +1365,17 @@ try
               !passthroughCounts.ContainsKey((int)ClientPackets.integratedFirearmFire) &&
               !passthroughCounts.ContainsKey((int)ClientPackets.breakActionWeaponFire) &&
               !passthroughCounts.ContainsKey((int)ClientPackets.derringerFire) &&
+              !passthroughCounts.ContainsKey((int)ClientPackets.revolverFire) &&
+              !passthroughCounts.ContainsKey((int)ClientPackets.revolvingShotgunFire) &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.sosigPickupItem) == 1 &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.weaponFire) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.remoteGunChamber) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.integratedFirearmFire) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.breakActionWeaponFire) == 1 &&
-              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.derringerFire) == 1,
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.derringerFire) == 1 &&
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.revolverFire) == 1 &&
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.revolvingShotgunFire) == 1,
               "explicit tracked-weapon routes are ownership-validated and not counted as experimental passthrough");
 
         var laserState = new byte[LaserState.Offset + LaserState.Size];
