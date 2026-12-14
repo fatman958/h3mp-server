@@ -1404,6 +1404,29 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "tracked node fire with non-finite velocity is rejected");
 
+        var flintlockBurnOffPacket = new W(ClientPackets.flintlockWeaponBurnOffOuter).I(trackedId)
+            .By(1).By(2).F(0.25f).I(7).B(true).F(2.5f)
+            .By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(flintlockBurnOffPacket);
+        var flintlockBurnOff = await B.ExpectTcp(ServerPackets.flintlockWeaponBurnOffOuter);
+        Check(flintlockBurnOff.I() == trackedId && flintlockBurnOff.By() == 1 &&
+              flintlockBurnOff.By() == 2 && flintlockBurnOff.F() == 0.25f &&
+              flintlockBurnOff.I() == 7 && flintlockBurnOff.B() &&
+              flintlockBurnOff.F() == 2.5f && flintlockBurnOff.By() == 1 &&
+              flintlockBurnOff.F() == 1 && flintlockBurnOff.F() == 2 &&
+              flintlockBurnOff.F() == 3 && flintlockBurnOff.F() == 4 &&
+              flintlockBurnOff.F() == 5 && flintlockBurnOff.F() == 6 &&
+              flintlockBurnOff.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "flintlock burn-off preserves loading and projectile data without owner echo");
+        await B.SendTcp(flintlockBurnOffPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof flintlock burn-off");
+        await B.SendTcp(new W(ClientPackets.flintlockWeaponBurnOffOuter).I(trackedId)
+            .By(1).By(2).F(float.NaN).I(7).B(true).F(2.5f)
+            .By(1).V(1, 2, 3).V(4, 5, 6).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "flintlock burn-off with non-finite loading data is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

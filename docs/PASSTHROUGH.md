@@ -13,7 +13,7 @@ Several protocol cases have explicit handling instead: player damage is sent onl
 breakable-glass and known object-damage packets are sent to the tracked object's controller, and
 `weaponFire`, `remoteGunChamber`, `chamberRound`, `attachableFirearmFire`, `sosigWeaponFire`,
 `integratedFirearmFire`, `LAPD2019Fire`, `gatlingGunFire`, `nodeFire`,
-`flintlockWeaponFire`, `breakActionWeaponFire`, `derringerFire`,
+`flintlockWeaponFire`, `flintlockWeaponBurnOffOuter`, `breakActionWeaponFire`, `derringerFire`,
 `revolverFire`, `revolvingShotgunFire`, `singleActionRevolverFire`, `leverActionFirearmFire`,
 `grappleGunFire`, and `stingerLauncherFire` are relayed to room peers only after verifying
 tracked-object ownership and room membership.

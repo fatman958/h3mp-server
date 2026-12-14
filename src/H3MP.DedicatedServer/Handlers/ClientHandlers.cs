@@ -35,6 +35,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.sosigWeaponFire, SosigWeaponFire);
         Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
         Register(ClientPackets.gatlingGunFire, GatlingGunFire);
+        Register(ClientPackets.flintlockWeaponBurnOffOuter, FlintlockWeaponBurnOffOuter);
         Register(ClientPackets.flintlockWeaponFire, FlintlockWeaponFire);
         Register(ClientPackets.nodeFire, NodeFire);
         Register(ClientPackets.integratedFirearmFire, IntegratedFirearmFire);
@@ -541,6 +542,31 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in flintlockWeaponFire.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.flintlockWeaponFire, trackedId, fields);
+    }
+
+    private static void FlintlockWeaponBurnOffOuter(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        int loadedElementCount = p.ReadByte();
+        for (int i = 0; i < loadedElementCount; i++)
+        {
+            _ = p.ReadByte();
+            _ = ReadFiniteFloat(p, ClientPackets.flintlockWeaponBurnOffOuter);
+        }
+        _ = p.ReadInt();
+        _ = p.ReadBool();
+        _ = ReadFiniteFloat(p, ClientPackets.flintlockWeaponBurnOffOuter);
+        int positions = p.ReadByte();
+        for (int i = 0; i < positions; i++)
+        {
+            ReadFiniteVector3(p, ClientPackets.flintlockWeaponBurnOffOuter);
+            ReadFiniteVector3(p, ClientPackets.flintlockWeaponBurnOffOuter);
+        }
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in flintlockWeaponBurnOffOuter.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.flintlockWeaponBurnOffOuter, trackedId, fields);
     }
 
     private static void NodeFire(GameServer s, ClientConnection c, Packet p)
