@@ -66,6 +66,10 @@ public sealed class ServerConfig
     public int IndexServerPort { get; set; } = 7862;
     /// <summary>Optional password used to protect joins through the H3MP server browser.</summary>
     public string? IndexServerPassword { get; set; }
+    /// <summary>0: exact mod-list match, 1: require listed mods, 2: no mod-list enforcement.</summary>
+    public int ModlistEnforcement { get; set; } = 2;
+    /// <summary>Plugin IDs advertised to H3MP browser clients when mod-list enforcement is enabled.</summary>
+    public List<string> RequiredMods { get; set; } = new();
     /// <summary>Shared secret required by secure clients and used to derive per-connection transport keys.</summary>
     public string? JoinPassword { get; set; }
     /// <summary>Require a per-connection proof for JoinPassword; plaintext password authentication is unsupported.</summary>
@@ -131,6 +135,20 @@ public sealed class ServerConfig
         if (string.IsNullOrWhiteSpace(ListenAddress)) ListenAddress = "0.0.0.0";
         if (string.IsNullOrWhiteSpace(IndexServerAddress)) IndexServerAddress = "h3mp.tommysoucy.vip";
         if (string.IsNullOrWhiteSpace(GameTlsCertificatePath)) GameTlsCertificatePath = null;
+        ModlistEnforcement = Math.Clamp(ModlistEnforcement, 0, 2);
+        RequiredMods ??= new List<string>();
+        if (RequiredMods.Count > 512)
+            throw new InvalidOperationException("RequiredMods may contain at most 512 plugin IDs.");
+        for (int i = 0; i < RequiredMods.Count; i++)
+        {
+            string? pluginId = RequiredMods[i];
+            if (string.IsNullOrWhiteSpace(pluginId) || pluginId.Length > 256 ||
+                pluginId.Any(character => character < 0x20 || character > 0x7e))
+                throw new InvalidOperationException(
+                    "RequiredMods entries must be non-empty printable ASCII plugin IDs of at most 256 characters.");
+            RequiredMods[i] = pluginId;
+        }
+        RequiredMods = RequiredMods.Distinct(StringComparer.Ordinal).ToList();
         IndexServerPort = Math.Clamp(IndexServerPort, 1, 65535);
         MetricsPort = Math.Clamp(MetricsPort, 0, 65535);
         if (string.IsNullOrWhiteSpace(MetricsListenAddress)) MetricsListenAddress = "127.0.0.1";

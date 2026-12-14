@@ -13,7 +13,6 @@ namespace H3MP.DedicatedServer.Net;
 internal sealed class IndexServerClient
 {
     private const int MaxFrameBytes = 1024 * 1024;
-    private const byte NoModlistEnforcement = 2;
 
     private enum ClientPacket
     {
@@ -248,10 +247,15 @@ internal sealed class IndexServerClient
             byte[] passwordBytes = Encoding.ASCII.GetBytes(password);
             packet.Write(Convert.ToHexString(SHA256.HashData(passwordBytes)));
         }
-        return packet
-            .Write(checked((ushort)_server.Port))
-            .Write(NoModlistEnforcement)
-            .ToFramed();
+        packet.Write(checked((ushort)_server.Port))
+            .Write((byte)_config.ModlistEnforcement);
+        if (_config.ModlistEnforcement != 2)
+        {
+            packet.Write(_config.RequiredMods.Count);
+            foreach (string pluginId in _config.RequiredMods)
+                packet.Write(pluginId);
+        }
+        return packet.ToFramed();
     }
 
     private void Send(int generation, byte[] framed)

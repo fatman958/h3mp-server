@@ -32,6 +32,8 @@
   payload semantics are not.
 - Direct-IP join bypasses index-server browser passwords; `JoinPassword` remains the separate
   gameplay-auth barrier.
+- Mod-list checks currently apply only to browser joins through the H3MP index listing; direct-IP
+  joins do not send a plugin list.
 - H3MP clients do not report their version in `welcomeReceived`, so dedicated server compatibility
   cannot be confirmed from the handshake.
 

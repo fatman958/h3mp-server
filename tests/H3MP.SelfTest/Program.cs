@@ -247,6 +247,29 @@ try
         Check(normalized.ServerName == "Default Server Name" && normalized.MinimumLogLevel == "Trace" &&
               normalized.NameplateMode == 2 && normalized.RadarMode == 0,
               "nullable and out-of-range configuration values normalize safely");
+        var modlistConfig = new ServerConfig
+        {
+            ModlistEnforcement = 1,
+            RequiredMods = new List<string> { "com.example.required", "com.example.required" }
+        };
+        modlistConfig.Normalize();
+        Check(modlistConfig.ModlistEnforcement == 1 &&
+              modlistConfig.RequiredMods.SequenceEqual(new[] { "com.example.required" }),
+              "mod-list config preserves the policy and removes duplicate plugin IDs");
+        var exactModlistConfig = new ServerConfig { ModlistEnforcement = 0 };
+        exactModlistConfig.Normalize();
+        Check(exactModlistConfig.ModlistEnforcement == 0,
+              "exact-match mod-list enforcement remains configurable");
+        bool invalidPluginIdRejected = false;
+        try
+        {
+            new ServerConfig { RequiredMods = new List<string> { "non-ascii-\u00e9" } }.Normalize();
+        }
+        catch (InvalidOperationException)
+        {
+            invalidPluginIdRejected = true;
+        }
+        Check(invalidPluginIdRejected, "mod-list config rejects IDs that the ASCII wire format cannot preserve");
         var hardened = new ServerConfig();
         Check(hardened.IndexServerTlsEnabled && !hardened.IndexServerAllowPlaintext,
               "index-server defaults require TLS and reject plaintext legacy connections");
@@ -335,6 +358,8 @@ try
     // ------------------------------------------------------------------------------------------
     Check(!new ServerConfig().PassthroughRelay, "opaque packet relay is disabled by default");
     Check(!new ServerConfig().IndexServerEnabled, "public index-server listing is disabled by default");
+    Check(new ServerConfig().ModlistEnforcement == 2 && new ServerConfig().RequiredMods.Count == 0,
+          "index-server mod-list enforcement defaults to disabled");
 
     Section("H3MP index-server listing and password");
     {
@@ -355,6 +380,8 @@ try
             IndexServerAddress = "127.0.0.1",
             IndexServerPort = indexPort,
             IndexServerPassword = "vr-server-key",
+            ModlistEnforcement = 1,
+            RequiredMods = new List<string> { "com.example.core", "com.example.gameplay" },
             IndexServerTlsEnabled = false,
             IndexServerAllowPlaintext = true
         };
@@ -374,12 +401,18 @@ try
         string passwordHash = list.body.S();
         int advertisedPort = list.body.USh();
         byte modlistEnforcement = list.body.By();
+        int modCount = modlistEnforcement == 2 ? 0 : list.body.I();
+        var advertisedMods = new List<string>();
+        for (int i = 0; i < modCount; ++i)
+            advertisedMods.Add(list.body.S());
         Check(welcome.id == 0 && version == "1.14.1" &&
               list.id == 3 && serverName == "Index Test" && playerLimit == 1 &&
               hasPassword && passwordHash == Convert.ToHexString(
                   System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("vr-server-key"))) &&
-              advertisedPort == indexGame.Port && modlistEnforcement == 2 && list.body.Remaining == 0,
-              "server registers with the H3MP index protocol using a hashed password and actual game port");
+              advertisedPort == indexGame.Port && modlistEnforcement == 1 && modCount == 2 &&
+              advertisedMods.SequenceEqual(new[] { "com.example.core", "com.example.gameplay" }) &&
+              list.body.Remaining == 0,
+              "server advertises required mods and the configured enforcement mode to the H3MP index");
 
         await indexStream.WriteAsync(new W(3).I(321).Framed());
         var firstCount = await ReadRawTcpPacket(indexStream);
@@ -416,6 +449,38 @@ try
         Check(unlist.id == 4 && unlist.body.Remaining == 0,
               "graceful shutdown removes the server from the public listing");
         await indexStop;
+
+        var noModlistListener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        noModlistListener.Start();
+        int noModlistPort = ((System.Net.IPEndPoint)noModlistListener.LocalEndpoint).Port;
+        var noModlistGame = new GameServer(new ServerConfig
+        {
+            Port = 0,
+            UdpEncryptionRequired = false,
+            TcpEncryptionRequired = false,
+            IndexServerEnabled = true,
+            IndexServerAddress = "127.0.0.1",
+            IndexServerPort = noModlistPort,
+            IndexServerTlsEnabled = false,
+            IndexServerAllowPlaintext = true,
+            RequiredMods = new List<string> { "com.example.ignored" }
+        }, new Logger { Min = LogLevel.Error });
+        noModlistGame.Start();
+        using var noModlistTcp = await noModlistListener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        noModlistListener.Stop();
+        NetworkStream noModlistStream = noModlistTcp.GetStream();
+        await noModlistStream.WriteAsync(new W(0).S("Index test server").I(1).S("1.9.9").Framed());
+        _ = await ReadRawTcpPacket(noModlistStream);
+        var noModlist = await ReadRawTcpPacket(noModlistStream);
+        _ = noModlist.body.S();
+        _ = noModlist.body.I();
+        _ = noModlist.body.B();
+        int noModlistAdvertisedPort = noModlist.body.USh();
+        byte noModlistEnforcement = noModlist.body.By();
+        Check(noModlist.id == 3 && noModlistAdvertisedPort == noModlistGame.Port &&
+              noModlistEnforcement == 2 && noModlist.body.Remaining == 0,
+              "disabled mod-list enforcement preserves the legacy index-list payload");
+        await noModlistGame.StopAsync();
     }
 
     Section("Object control handoff on room change and disconnect");

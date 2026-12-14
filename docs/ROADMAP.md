@@ -34,8 +34,9 @@ gameplay. Spectator-host registration/assignment and TNH coordination are packet
 is no emulated player-0 Unity host.
 
 ## Phase 5: operations
-Index-server listing and browser password checks are implemented. Mod-list enforcement, admin
-console/kick/ban, metrics, Dockerfile/systemd unit are also present.
+Index-server listing, browser-password checks, and configured mod-list enforcement through browser
+listings are implemented. Direct-IP mod-list enforcement is unavailable in the current handshake.
+Admin console/kick/ban, metrics, Dockerfile/systemd unit are also present.
 
 ## Always
 Keep `gen-protocol.py` + `analyze-handlers.py` in the loop on every mod release, and extend
@@ -52,7 +53,8 @@ Experimental implementation is present for phases 2-5 as described below:
   player-0 spectator-host authority remain outside the dedicated server.
 * Weapon, sosig, effect, and spectator packets use matching-name room relays.
 * Optional Prometheus-style `/metrics` and `/healthz` endpoints are available.
-* Mod-list enforcement and UPnP remain unimplemented. Game-protocol TLS and authenticated TCP/UDP
+* Direct-IP mod-list enforcement and UPnP remain unimplemented. Browser mod-list requirements use
+  the existing index-server protocol. Game-protocol TLS and authenticated TCP/UDP
   are implemented and required by default; legacy plaintext requires explicit opt-in.
 * The index-server password only gates browser joins. Direct-IP joins bypass that browser-password
   check but still require `JoinPassword` in the secure default configuration.

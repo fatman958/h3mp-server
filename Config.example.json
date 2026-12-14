@@ -34,6 +34,8 @@
   "IndexServerAddress": "h3mp.tommysoucy.vip",
   "IndexServerPort": 7862,
   "IndexServerPassword": null,
+  "ModlistEnforcement": 2,
+  "RequiredMods": [],
   "JoinPassword": null,
   "JoinChallengeEnabled": true,
   "UdpEncryptionRequired": true,

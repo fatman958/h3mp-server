@@ -6,7 +6,7 @@ Statuses describe verified implementation, not feature ideas.
 ## Baseline
 
 - Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
-- H3MP.SelfTest passes 213/213 and H3MP.LaserSyncTest passes 29/29.
+- H3MP.SelfTest passes 218/218 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 
@@ -55,7 +55,7 @@ Statuses describe verified implementation, not feature ideas.
 | Feature | Status | Requirements / implementation plan | Tests |
 |---|---|---|---|
 | Max-health per scene/instance | COMPLETED | Static per-scene/per-instance configuration serialized in welcome packet | Commit `5c1622a` |
-| Mod-list enforcement | BLOCKED | No client/server mod-list payload contract exists | Requires mod protocol change |
+| Mod-list enforcement | PARTIAL | Configured plugin IDs and modes 0/1/2 are advertised through the existing H3MP index-listing contract; direct-IP joins have no mod-list exchange | Fake-index socket tests cover required and disabled modes; client browser UI remains source-verified/manual |
 | Client/server protocol version | NOT STARTED | Mod must send or prove compatibility; no packet currently provides this | Test/protocol decision |
 | Custom packet negotiation | COMPLETED | Register, deduplicate, advertise, and relay negative custom packet IDs | Commit `f90ec90` |
 | UPnP | BLOCKED | Dedicated-server hosting should use host/firewall configuration instead; no existing UPnP dependency for net8 | Deployment decision |
