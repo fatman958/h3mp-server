@@ -748,6 +748,28 @@ try
 
     Section("Take & Hold sessions");
     {
+        var crateCfg = new ServerConfig
+        {
+            Port = 0,
+            TcpEncryptionRequired = false,
+            UdpEncryptionRequired = false,
+            PassthroughRelay = false,
+            MaxConnectionsPerIp = 0,
+            MaxConnectsPerIpPerMinute = 0,
+            BanFile = null
+        };
+        var crateServer = new GameServer(crateCfg, new Logger { Min = LogLevel.Error });
+        crateServer.Start();
+        var (crateA, _) = await Join(crateServer.Port, "crate-a", "Sandbox");
+        var (crateB, _) = await Join(crateServer.Port, "crate-b", "Sandbox");
+        await crateA.ExpectTcp(ServerPackets.spawnPlayer);
+        await crateA.SendTcp(new W(ClientPackets.shatterableCrateSetHoldingHealth).I(99).Framed());
+        Check((await crateB.ExpectTcp(ServerPackets.shatterableCrateSetHoldingHealth)).I() == 99,
+              "shatterable crate state works with passthrough disabled");
+        crateA.Dispose();
+        crateB.Dispose();
+        await crateServer.StopAsync();
+
         await A.SendTcp(new W(ClientPackets.addInstance).Framed());
         var aInstance = await A.ExpectTcp(ServerPackets.addInstance);
         var bInstance = await B.ExpectTcp(ServerPackets.addInstance);
@@ -756,6 +778,16 @@ try
         Check(aInstance.Bytes.Length == 4 && bInstance.Bytes.Length == 4 &&
               allocatedInstanceA > 0 && allocatedInstanceB == allocatedInstanceA,
               "standalone H3VR instance creation is allocated and relayed");
+
+        await A.SendTcp(new W(ClientPackets.shatterableCrateSetHoldingHealth).I(99).Framed());
+        Check((await B.ExpectTcp(ServerPackets.shatterableCrateSetHoldingHealth)).I() == 99,
+              "TNH crate holding-health state is relayed");
+        await A.SendTcp(new W(ClientPackets.shatterableCrateSetHoldingToken).I(99).Framed());
+        Check((await B.ExpectTcp(ServerPackets.shatterableCrateSetHoldingToken)).I() == 99,
+              "TNH crate holding-token state is relayed");
+        await A.SendTcp(new W(ClientPackets.shatterableCrateSetUsesLoot).I(99).Framed());
+        Check((await B.ExpectTcp(ServerPackets.shatterableCrateSetUsesLoot)).I() == 99,
+              "TNH crate loot state is relayed");
 
         await A.SendTcp(new W(ClientPackets.spectatorHost).B(true).Framed());
         var aSpectator = await A.ExpectTcp(ServerPackets.spectatorHost);

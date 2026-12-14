@@ -108,6 +108,11 @@ internal sealed class ClientHandlers
         Register(ClientPackets.TNHSpectatorHostReady, TNHSpectatorHostReady);
         Register(ClientPackets.spectatorHostStartTNH, SpectatorHostStartTNH);
         Register(ClientPackets.reassignSpectatorHost, ReassignSpectatorHost);
+        Register(ClientPackets.shatterableCrateSetHoldingHealth, ShatterableCrateSetHoldingHealth);
+        Register(ClientPackets.shatterableCrateSetHoldingToken, ShatterableCrateSetHoldingToken);
+        Register(ClientPackets.shatterableCrateSetUsesLoot, ShatterableCrateSetUsesLoot);
+        Register(ClientPackets.shatterableCrateDamage, ShatterableCrateDamage);
+        Register(ClientPackets.shatterableCrateDestroy, ShatterableCrateDestroy);
     }
 
     private void Register(ClientPackets id, Action<GameServer, ClientConnection, Packet> h)
@@ -867,6 +872,28 @@ internal sealed class ClientHandlers
         if (!s.TryGetSpectatorHostController(host, out int controller) || controller != c.Id)
             throw new ProtocolException($"client {c.Id} is not controller for spectator host {host}.");
         ServerSend.SpectatorHostStartTNH(s, host);
+    }
+
+    private static void ShatterableCrateSetHoldingHealth(GameServer s, ClientConnection c, Packet p)
+        => RelayShatterableCrate(s, c, p, ServerPackets.shatterableCrateSetHoldingHealth);
+
+    private static void ShatterableCrateSetHoldingToken(GameServer s, ClientConnection c, Packet p)
+        => RelayShatterableCrate(s, c, p, ServerPackets.shatterableCrateSetHoldingToken);
+
+    private static void ShatterableCrateSetUsesLoot(GameServer s, ClientConnection c, Packet p)
+        => RelayShatterableCrate(s, c, p, ServerPackets.shatterableCrateSetUsesLoot);
+
+    private static void ShatterableCrateDamage(GameServer s, ClientConnection c, Packet p)
+        => RelayShatterableCrate(s, c, p, ServerPackets.shatterableCrateDamage);
+
+    private static void ShatterableCrateDestroy(GameServer s, ClientConnection c, Packet p)
+        => RelayShatterableCrate(s, c, p, ServerPackets.shatterableCrateDestroy);
+
+    private static void RelayShatterableCrate(GameServer s, ClientConnection c, Packet p, ServerPackets packet)
+    {
+        int trackedId = p.ReadInt();
+        if (trackedId < 0) throw new ProtocolException($"invalid shatterable crate tracked ID {trackedId}.");
+        s.RelayRoomPacket(c, (int)packet, p.PeekRemaining(), trackedId);
     }
 
     private static void ReassignSpectatorHost(GameServer s, ClientConnection c, Packet p)

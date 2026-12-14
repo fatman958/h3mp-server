@@ -161,6 +161,17 @@ public sealed class GameServer
     public int PendingObjectSyncCount => _clientsWaitingUpDate.Values.Sum(destinations => destinations.Count);
     public long UdpSendQueueDrops => Interlocked.Read(ref _udpSendQueueDrops);
 
+    internal void RelayRoomPacket(ClientConnection from, int packetId, ReadOnlySpan<byte> remainder, int trackedId)
+    {
+        if (from.Player == null) return;
+        byte[] framed = Packet.Create(packetId).Write(trackedId).WriteRaw(remainder).ToFramed();
+        foreach (int otherId in Rooms.In(from.Player.Scene, from.Player.Instance))
+        {
+            if (otherId == from.Id) continue;
+            GetConnection(otherId)?.SendTcp(framed);
+        }
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     public void Start()
