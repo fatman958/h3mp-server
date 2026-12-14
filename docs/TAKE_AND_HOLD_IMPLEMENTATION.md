@@ -30,13 +30,34 @@ mod/server protocol decision.
 
 | Step | Status |
 |---|---|
-| Requirements and protocol inventory | In progress |
-| TNH session state model | Pending |
-| Client message handlers | Pending |
-| Compatible server responses | Pending |
-| Invalid-state and duplicate handling | Pending |
-| Protocol tests | Pending |
-| Complete flow verification | Pending |
+| Requirements and protocol inventory | Complete |
+| TNH session state model | Complete |
+| Client message handlers | Complete for the implemented session/phase/hold packet family |
+| Compatible server responses | Complete for the implemented packet family |
+| Invalid-state and duplicate handling | Complete |
+| Protocol tests | Complete |
+| Complete flow verification | Socket-level complete; real H3VR still pending |
+
+## Latest implementation step
+
+Commit `b52a378` (`feat: add Take and Hold server session support`) added:
+
+- `src/H3MP.DedicatedServer/Net/TNHSession.cs`
+- ephemeral TNH instance allocation, membership, settings, controller, initializer, phase,
+  hold, death, token, barrier, and warp-in state;
+- dedicated-server handlers and compatible server packet builders for the implemented TNH family;
+- late-join `initTNHInstances` snapshots;
+- disconnect cleanup and TNH controller reassignment;
+- payload validation and duplicate/unknown-session rejection;
+- end-to-end socket tests for session creation, membership, settings, hold state, death,
+  tokens, completion/reset, late join, and invalid instances.
+
+Validation for this commit:
+
+- `dotnet build H3MPV2.sln -c Release --no-restore`: passed with 0 warnings and 0 errors.
+- `H3MP.SelfTest`: 194/194 checks passed.
+- `H3MP.LaserSyncTest`: 29/29 checks passed.
+- `git diff --check`: passed.
 
 ## Source verification
 

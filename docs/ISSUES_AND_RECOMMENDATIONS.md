@@ -1,0 +1,62 @@
+# Issues and recommendations
+
+## Critical verification gaps
+
+1. **No real H3VR source or game validation.**
+   Reflection and enum names do not establish complete behavior. Hold, scoring, patrol, objective,
+   equipment, and TNHTweaker behavior remain unverified.
+2. **Dedicated TNH support is state/relay support, not Unity gameplay simulation.**
+   It has no real H3VR TNH objective, AI, patrol, or scoring implementation.
+   `PassthroughRelay` is not a substitute for validated TNH handlers.
+3. **Spectator-host TNH is upstream-only.**
+   Dedicated server slot 0 is absent and there are no implemented spectator-host TNH handlers.
+4. **Object payload layouts are opaque.**
+   The dedicated registry rewrites IDs/controller fields in limited cases but does not decode most
+   tracked data or verify it against the Unity implementation.
+
+## Gameplay risks
+
+- Controller transfer rules are custom and can disagree with object-specific Unity state.
+- TNH randomization must remain deterministic across clients for equivalent seed/barrier/objective
+  state. The mod copies indices and data, but game-level seed behavior was not verified.
+- Scoring/TNH statistics are explicitly incomplete in `TNH_ManagerPatch.SetPhaseTakePrefix`.
+- Dead/spectating players, revival, and leave-on-death behavior depend on patched vanilla methods.
+- Reconnection and late join to an active TNH run need a complete snapshot test.
+
+## Networking risks
+
+- Generic passthrough may use wrong transport direction, omit sender/target fields, or route to the
+  wrong peer.
+- Packet sizes, UDP replay, malformed data, and slow-client limits are implemented defensively, but
+  payload semantics are not.
+- Direct-IP join bypasses index-server browser passwords; `JoinPassword` remains the separate
+  gameplay-auth barrier.
+- H3MP clients do not report their version in `welcomeReceived`, so dedicated server compatibility
+  cannot be confirmed from the handshake.
+
+## Recommendations
+
+1. Test with two real H3MP 1.14.1 clients before enabling TNH passthrough in production.
+2. Record scene, instance, game build, H3MP build, and server build for each test.
+3. Replace generic passthrough with verified per-packet handlers, starting with:
+   `TNHSetLevel`, `TNHSetPhaseTake`, `TNHSetPhaseHold`, hold-point packets,
+   tokens, deaths, and initialization.
+4. Add dedicated TNH state only after defining authoritative controller and snapshot semantics.
+5. Add real-client tests for:
+   - join/initializer election;
+   - Take -> Hold -> completed/failed hold;
+   - death/revive/spectator;
+   - controller disconnect;
+   - late join;
+   - barriers/warp-ins/encryptions;
+   - seed and supply randomization.
+6. Add a protocol version field or trusted compatibility identifier to the welcome handshake.
+7. Keep passthrough disabled by default. Do not enable it for untrusted clients.
+8. Decode or independently validate tracked object payload layouts before claiming object parity.
+
+## Validation currently available
+
+- Wire-level self-tests and emulator run over real sockets.
+- Packet enum names/IDs match the attached H3MP 1.14.1 package.
+- Socket hardening, join parsing, object registry, and room relay are covered by tests.
+- H3VR, VR, Unity physics, TNH AI, and real mod interactions are not covered.

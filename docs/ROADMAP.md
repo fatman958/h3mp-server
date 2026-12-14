@@ -44,8 +44,13 @@ Experimental implementation is present for phases 2-5 as described below:
 * Object and TNH packets still rely partly on opaque passthrough plus a tracked-ID registry.
 * Controller departure now transfers tracked objects to a peer in the same room or removes them
   when no peer remains. Player damage and breakable-glass damage use explicit target routing.
+* The dedicated server maintains ephemeral TNH session state and implements the mod's
+  session/settings/phase/hold/death/token packet family. Unity gameplay simulation and spectator-host
+  authority remain outside the dedicated server.
 * Weapon, sosig, effect, and spectator packets use matching-name room relays.
 * Optional Prometheus-style `/metrics` and `/healthz` endpoints are available.
-* Mod-list enforcement, game-protocol authentication/encryption, and UPnP remain unimplemented.
-* Index-server passwords only gate browser joins; direct-IP joins bypass the index server.
+* Mod-list enforcement and UPnP remain unimplemented. Game-protocol TLS and authenticated TCP/UDP
+  are implemented and required by default; legacy plaintext requires explicit opt-in.
+* The index-server password only gates browser joins. Direct-IP joins bypass that browser-password
+  check but still require `JoinPassword` in the secure default configuration.
 * Startup reports the H3MP 1.14.1 protocol target, but clients do not identify their version during join.
