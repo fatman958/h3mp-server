@@ -43,7 +43,7 @@ Statuses describe verified implementation, not feature ideas.
 
 | Feature | Status | Requirements / implementation plan | Tests |
 |---|---|---|---|
-| Add standalone instance | NOT STARTED | Allocate/relay an instance ID, late-join snapshot, disconnect cleanup | Test first |
+| Add standalone instance | COMPLETED | Commit `a577616`; allocate/relay an instance ID and replay existing instances to late joiners | 196/196 self-tests |
 | Spectator host registration | NOT STARTED | Each dedicated client may claim the mod's spectator-host role | Test first |
 | Spectator host assignment | NOT STARTED | Assign available spectator host to requesting controller | Test first |
 | Spectator host order/start/ready | NOT STARTED | Relay TNH lobby setup and start packets | Test first |
