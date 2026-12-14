@@ -44,6 +44,8 @@ internal sealed class ClientHandlers
             (s, c, p) => TrackedRoundAddition(s, c, p, ClientPackets.clipAddRound));
         Register(ClientPackets.attachableFirearmFire, AttachableFirearmFire);
         Register(ClientPackets.sosigWeaponFire, SosigWeaponFire);
+        Register(ClientPackets.carlGustafLatchSate, CarlGustafLatchState);
+        Register(ClientPackets.carlGustafShellSlideSate, CarlGustafShellSlideState);
         Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
         Register(ClientPackets.gatlingGunFire, GatlingGunFire);
         Register(ClientPackets.flintlockWeaponBurnOffOuter, FlintlockWeaponBurnOffOuter);
@@ -484,6 +486,29 @@ internal sealed class ClientHandlers
             throw new ProtocolException($"trailing bytes in {packet}.");
 
         s.RelayTrackedRoomPacket(c, packet, trackedId, fields);
+    }
+
+    private static void CarlGustafLatchState(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadByte();
+        _ = p.ReadByte();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in carlGustafLatchSate.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.carlGustafLatchSate, trackedId, fields);
+    }
+
+    private static void CarlGustafShellSlideState(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadByte();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in carlGustafShellSlideSate.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.carlGustafShellSlideSate, trackedId, fields);
     }
 
     private static void AttachableFirearmFire(GameServer s, ClientConnection c, Packet p)

@@ -13,7 +13,8 @@ Several protocol cases have explicit handling instead: player damage is sent onl
 breakable-glass and known object-damage packets are sent to the tracked object's controller, and
 `weaponFire`, `remoteGunChamber`, `chamberRound`, `speedloaderChamberLoad`,
 `magazineAddRound`, `clipAddRound`,
-`attachableFirearmFire`, `sosigWeaponFire`,
+`attachableFirearmFire`, `sosigWeaponFire`, `carlGustafLatchSate`,
+`carlGustafShellSlideSate`,
 `integratedFirearmFire`, `LAPD2019Fire`, `gatlingGunFire`, `nodeFire`,
 `flintlockWeaponFire`, `flintlockWeaponBurnOffOuter`, `breakActionWeaponFire`, `derringerFire`,
 `revolverFire`, `revolvingShotgunFire`, `singleActionRevolverFire`, `leverActionFirearmFire`,

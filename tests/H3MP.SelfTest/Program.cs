@@ -1463,6 +1463,37 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "malformed speedloader chamber loads are rejected");
 
+        var latchStatePacket = new W(ClientPackets.carlGustafLatchSate)
+            .I(trackedId).By(2).By(3).Framed();
+        await A.SendTcp(latchStatePacket);
+        var latchState = await B.ExpectTcp(ServerPackets.carlGustafLatchSate);
+        Check(latchState.I() == trackedId && latchState.By() == 2 &&
+              latchState.By() == 3 && latchState.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "Carl Gustaf latch updates preserve type and state without owner echo");
+        await B.SendTcp(latchStatePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof Carl Gustaf latch updates");
+        await B.SendTcp(new W(ClientPackets.carlGustafLatchSate)
+            .I(trackedId).By(2).By(3).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed Carl Gustaf latch updates are rejected");
+
+        var shellSlidePacket = new W(ClientPackets.carlGustafShellSlideSate)
+            .I(trackedId).By(4).Framed();
+        await A.SendTcp(shellSlidePacket);
+        var shellSlide = await B.ExpectTcp(ServerPackets.carlGustafShellSlideSate);
+        Check(shellSlide.I() == trackedId && shellSlide.By() == 4 &&
+              shellSlide.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "Carl Gustaf shell-slide updates preserve state without owner echo");
+        await B.SendTcp(shellSlidePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof Carl Gustaf shell-slide updates");
+        await B.SendTcp(new W(ClientPackets.carlGustafShellSlideSate)
+            .I(trackedId).By(4).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed Carl Gustaf shell-slide updates are rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
