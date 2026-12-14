@@ -76,6 +76,19 @@ Commit `0d85365` (`test: add Take and Hold emulator smoke check`) added opt-in
 The smoke test is protocol/socket-level only; it does not execute Unity/H3VR TNH gameplay,
 AI, physics, VR UI, or original-game hold objectives.
 
+## Late-join snapshot fix
+
+Commit `4d570eb` (`fix: send full Take and Hold join snapshots`) changed
+`ServerSend.InitTNHInstances` to serialize every TNH instance with `full: true`.
+The mod's `ClientHandle.InitTNHInstances` reads `ReadTNHInstance(true)`, so late joiners now
+receive active/played/dead membership, token count, hold state, phase, supply indices, and barrier
+state instead of a base-only snapshot.
+
+Validation:
+
+- `dotnet build H3MPV2.sln -c Release --no-restore`: passed with 0 warnings and 0 errors.
+- `H3MP.SelfTest`: 194/194 checks passed, including parsing the complete late-join snapshot.
+
 ## Source verification
 
 - Session and settings payloads: `src/H3MPV2/src/networking/ClientSend.cs`
