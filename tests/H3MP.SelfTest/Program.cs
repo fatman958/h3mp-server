@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using H3MP.DedicatedServer;
 using H3MP.DedicatedServer.Net;
 using H3MP.DedicatedServer.Protocol;
@@ -34,7 +36,8 @@ static async Task<(TestClient c, List<(ServerPackets id, R r)> got)> Join(
     int port, string name, string scene, int instance = 0, int iff = 0, int color = 0,
     Action<R>? onWelcome = null, string? joinPassword = null, bool bindUdp = true)
 {
-    var c = await TestClient.ConnectAsync(port);
+    var c = await TestClient.ConnectAsync(
+        port, useTls: joinPassword != null, trustTestCertificate: joinPassword != null);
     var w = await c.ExpectTcp(ServerPackets.welcome);
     var copy = new R(w.Bytes);
     w.S(); c.Id = w.I();
@@ -117,8 +120,29 @@ static async Task<(int id, R body)> ReadRawTcpPacket(NetworkStream stream)
     return (BitConverter.ToInt32(payload), new R(payload[4..]));
 }
 
+string? tlsDirectory = null;
 try
 {
+    tlsDirectory = Path.Combine(Path.GetTempPath(), $"h3mp-test-tls-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tlsDirectory);
+    string tlsCertificatePath = Path.Combine(tlsDirectory, "server.pfx");
+    const string tlsCertificatePassword = "test-certificate-password";
+    using (RSA rsa = RSA.Create(2048))
+    {
+        var request = new CertificateRequest(
+            "CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("localhost");
+        request.CertificateExtensions.Add(names.Build());
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+        File.WriteAllBytes(tlsCertificatePath,
+            certificate.Export(X509ContentType.Pfx, tlsCertificatePassword));
+    }
+
     Section("Secure UDP record codec");
     {
         const string password = "test-password-with-at-least-16-bytes";
@@ -253,6 +277,23 @@ try
         }
         Check(secureConfigRequiresSecret,
               "secure transport startup refuses a missing or too-short shared secret");
+        bool secureConfigRequiresCertificate = false;
+        try
+        {
+            new GameServer(new ServerConfig
+                {
+                    Port = 0,
+                    JoinPassword = "password-test-secret-at-least-16-bytes",
+                    GameTlsCertificatePath = null,
+                    BanFile = null
+                }, new Logger { Min = LogLevel.Error }).Start();
+        }
+        catch (InvalidOperationException)
+        {
+            secureConfigRequiresCertificate = true;
+        }
+        Check(secureConfigRequiresCertificate,
+              "secure game TCP refuses to start without a server identity certificate");
         bool plaintextPasswordConfigRejected = false;
         try
         {
@@ -479,12 +520,15 @@ try
             Port = 0, JoinPassword = "password-test-secret-at-least-16-bytes", MaxConnectionsPerIp = 0,
             JoinChallengeEnabled = true, UdpEncryptionRequired = false,
             TcpEncryptionRequired = false,
+            GameTlsCertificatePath = tlsCertificatePath,
+            GameTlsCertificatePassword = tlsCertificatePassword,
             MaxConnectsPerIpPerMinute = 0, BanFile = null, HandshakeTimeoutSeconds = 2
         };
         var passwordLog = new Logger { Min = LogLevel.Debug };
         var passwordServer = new GameServer(passwordCfg, passwordLog);
         passwordServer.Start();
-        var bad = await TestClient.ConnectAsync(passwordServer.Port);
+        var bad = await TestClient.ConnectAsync(
+            passwordServer.Port, useTls: true, trustTestCertificate: true);
         var badWelcome = await bad.ExpectTcp(ServerPackets.welcome);
         var badWelcomeReader = new R(badWelcome.Bytes);
         badWelcomeReader.S();
@@ -520,6 +564,8 @@ try
             JoinPassword = password,
             JoinChallengeEnabled = true,
             UdpEncryptionRequired = true,
+            GameTlsCertificatePath = tlsCertificatePath,
+            GameTlsCertificatePassword = tlsCertificatePassword,
             MaxConnectionsPerIp = 0,
             MaxConnectsPerIpPerMinute = 0,
             BanFile = null
@@ -566,7 +612,8 @@ try
             Check(secureLogs.Any(line => line.Contains("reason=secure_replay")),
                   "server rejects and records replayed UDP records");
 
-        var unsupported = await TestClient.ConnectAsync(secureServer.Port);
+        var unsupported = await TestClient.ConnectAsync(
+            secureServer.Port, useTls: true, trustTestCertificate: true);
         var unsupportedWelcome = await unsupported.ExpectTcp(ServerPackets.welcome);
         var unsupportedReader = new R(unsupportedWelcome.Bytes);
         _ = unsupportedReader.S();
@@ -580,7 +627,8 @@ try
         Check(await unsupported.WaitClosed(1500),
               "server refuses a password-authenticated client without secure transport capability");
 
-        var udpOnly = await TestClient.ConnectAsync(secureServer.Port);
+        var udpOnly = await TestClient.ConnectAsync(
+            secureServer.Port, useTls: true, trustTestCertificate: true);
         var udpOnlyWelcome = await udpOnly.ExpectTcp(ServerPackets.welcome);
         var udpOnlyReader = new R(udpOnlyWelcome.Bytes);
         _ = udpOnlyReader.S();
@@ -649,6 +697,111 @@ try
               "existing player receives up-to-date object request for the newcomer");
         await A.SendTcp(new W(ClientPackets.DoneSendingUpdaToDateObjects).I(2).Framed());
         await B.SendTcp(new W(ClientPackets.DoneLoadingScene).Framed());
+    }
+
+    Section("Take & Hold sessions");
+    {
+        await A.SendTcp(new W(ClientPackets.addTNHInstance)
+            .I(A.Id).B(true).I(1).I(2).I(3).I(4).I(5).I(6).I(7).I(8).I(9).I(10).I(1234)
+            .S("TestLevel").Framed());
+
+        var aAdd = await A.ExpectTcp(ServerPackets.addTNHInstance);
+        int tnhInstance = aAdd.I();
+        Check(tnhInstance > 0 && aAdd.B() && aAdd.I() == 1 && aAdd.I() == 2 &&
+              aAdd.I() == 3 && aAdd.I() == 4, "TNH instance is allocated and its snapshot is returned");
+        var bAdd = await B.ExpectTcp(ServerPackets.addTNHInstance);
+        Check(bAdd.I() == tnhInstance, "TNH instance snapshot is relayed to peers");
+
+        await A.SendTcp(new W(ClientPackets.addTNHCurrentlyPlaying).I(tnhInstance).Framed());
+        var aController = await A.ExpectTcp(ServerPackets.setTNHController);
+        var bController = await B.ExpectTcp(ServerPackets.setTNHController);
+        var aPlaying = await A.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying);
+        var bPlaying = await B.ExpectTcp(ServerPackets.addTNHCurrentlyPlaying);
+        Check(aController.I() == tnhInstance && aController.I() == A.Id &&
+              bController.I() == tnhInstance && bController.I() == A.Id &&
+              aPlaying.I() == A.Id && aPlaying.I() == tnhInstance &&
+              bPlaying.I() == A.Id && bPlaying.I() == tnhInstance,
+              "player joins the active TNH membership");
+
+        await A.SendTcp(new W(ClientPackets.setTNHProgression).I(2).I(tnhInstance).Framed());
+        Check((await A.ExpectTcp(ServerPackets.setTNHProgression)).I() == 2 &&
+              (await B.ExpectTcp(ServerPackets.setTNHProgression)).I() == 2,
+              "TNH settings are updated and relayed");
+
+        await A.SendTcp(new W(ClientPackets.TNHSetLevel).I(tnhInstance).I(3).Framed());
+        var bLevel = await B.ExpectTcp(ServerPackets.TNHSetLevel);
+        Check((await A.ExpectTcp(ServerPackets.TNHSetLevel)).I() == tnhInstance &&
+              bLevel.I() == tnhInstance,
+              "TNH level changes are relayed");
+
+        await A.SendTcp(new W(ClientPackets.TNHSetPhaseTake).I(tnhInstance).I(4).I(2).I(1).I(5).B(false).Framed());
+        var aTake = await A.ExpectTcp(ServerPackets.TNHSetPhaseTake);
+        var bTake = await B.ExpectTcp(ServerPackets.TNHSetPhaseTake);
+        Check(aTake.I() == tnhInstance && aTake.I() == 4 && aTake.I() == 2 &&
+              aTake.I() == 1 && aTake.I() == 5 && !aTake.B(),
+              "Take phase and active supply points are relayed");
+        Check(bTake.I() == tnhInstance && bTake.I() == 4,
+              "Take phase is relayed to the peer");
+
+        await A.SendTcp(new W(ClientPackets.TNHHoldPointBeginAnalyzing).I(tnhInstance).F(12.5f).By(2)
+            .V(1, 2, 3).V(4, 5, 6).Framed());
+        var aAnalyze = await A.ExpectTcp(ServerPackets.TNHHoldPointBeginAnalyzing);
+        var bAnalyze = await B.ExpectTcp(ServerPackets.TNHHoldPointBeginAnalyzing);
+        Check(aAnalyze.I() == tnhInstance && aAnalyze.F() == 12.5f &&
+              aAnalyze.By() == 2 && aAnalyze.F() == 1 && aAnalyze.F() == 2 &&
+              aAnalyze.F() == 3,
+              "hold analysis countdown and warp positions are relayed");
+        Check(bAnalyze.I() == tnhInstance && bAnalyze.F() == 12.5f,
+              "hold analysis is relayed to the peer");
+
+        await A.SendTcp(new W(ClientPackets.TNHHoldPointRaiseBarriers).I(tnhInstance).I(2).I(3).I(7).I(1).I(4).Framed());
+        var aBarriers = await A.ExpectTcp(ServerPackets.TNHHoldPointRaiseBarriers);
+        var bBarriers = await B.ExpectTcp(ServerPackets.TNHHoldPointRaiseBarriers);
+        Check(aBarriers.I() == tnhInstance && aBarriers.I() == 2 &&
+              aBarriers.I() == 3 && aBarriers.I() == 7 &&
+              aBarriers.I() == 1 && aBarriers.I() == 4,
+              "raised barriers and prefab indices are relayed");
+        Check(bBarriers.I() == tnhInstance && bBarriers.I() == 2,
+              "raised barriers are relayed to the peer");
+
+        await A.SendTcp(new W(ClientPackets.TNHPlayerDied).I(tnhInstance).I(A.Id).Framed());
+        Check((await A.ExpectTcp(ServerPackets.TNHPlayerDied)).I() == tnhInstance &&
+              (await B.ExpectTcp(ServerPackets.TNHPlayerDied)).I() == tnhInstance,
+              "TNH player death is relayed");
+
+        await A.SendTcp(new W(ClientPackets.TNHAddTokens).I(tnhInstance).I(25).Framed());
+        var aTokens = await A.ExpectTcp(ServerPackets.TNHAddTokens);
+        var bTokens = await B.ExpectTcp(ServerPackets.TNHAddTokens);
+        Check(aTokens.I() == tnhInstance && aTokens.I() == 25 &&
+              bTokens.I() == tnhInstance && bTokens.I() == 25,
+              "TNH scored-token updates are relayed");
+
+        await A.SendTcp(new W(ClientPackets.TNHSetPhaseComplete).I(tnhInstance).Framed());
+        var aComplete = await A.ExpectTcp(ServerPackets.TNHSetPhaseComplete);
+        var bComplete = await B.ExpectTcp(ServerPackets.TNHSetPhaseComplete);
+        Check(aComplete.I() == tnhInstance && bComplete.I() == tnhInstance,
+              "TNH run completion is relayed");
+
+        await A.SendTcp(new W(ClientPackets.resetTNH).I(tnhInstance).Framed());
+        Check((await A.ExpectTcp(ServerPackets.resetTNH)).I() == tnhInstance &&
+              (await B.ExpectTcp(ServerPackets.resetTNH)).I() == tnhInstance,
+              "TNH reset is relayed");
+
+        var (C, _) = await Join(port, "charlie", "Sandbox", 0);
+        var initList = await C.ExpectTcp(ServerPackets.initTNHInstances);
+        Check(initList.I() > 0, "late join receives the existing TNH session snapshot");
+        await A.ExpectTcp(ServerPackets.spawnPlayer);
+        await B.ExpectTcp(ServerPackets.spawnPlayer);
+        await A.ExpectTcp(ServerPackets.updateRequest);
+        await B.ExpectTcp(ServerPackets.updateRequest);
+        C.Dispose();
+        await A.ExpectTcp(ServerPackets.clientDisconnect);
+        await B.ExpectTcp(ServerPackets.clientDisconnect);
+
+        await A.SendTcp(new W(ClientPackets.TNHSetPhase).I(-999).Sh(1).Framed());
+        await Task.Delay(50);
+        Check((await A.Drain(A.Tcp, 150)).Count == 0,
+              "unknown TNH instances and duplicate state are rejected safely");
     }
     await Task.Delay(200);   // let both UDP endpoints bind
 
@@ -915,6 +1068,26 @@ try
     // ------------------------------------------------------------------------------------------
     Section("Hostile / unexpected input");
     {
+        int udpDropLogsBefore;
+        lock (logLines)
+            udpDropLogsBefore = logLines.Count(line => line.Contains("Dropped UDP datagram reason=short_header"));
+        using (var malformedUdp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+        {
+            byte[] shortDatagram = [0x01];
+            var serverEndpoint = new IPEndPoint(IPAddress.Loopback, port);
+            for (int i = 0; i < 150; i++)
+            {
+                malformedUdp.Send(shortDatagram, shortDatagram.Length, serverEndpoint);
+                await Task.Delay(5);
+            }
+        }
+        await Task.Delay(100);
+        int udpDropLogsAfter;
+        lock (logLines)
+            udpDropLogsAfter = logLines.Count(line => line.Contains("Dropped UDP datagram reason=short_header"));
+        Check(udpDropLogsAfter - udpDropLogsBefore == 1,
+              "malformed UDP drop logs are throttled during a burst");
+
         A.SendUdpBatched(State(float.NaN).Framed());
         byte[] badExtraLength = State(1).Framed();
         BinaryPrimitives.WriteInt16LittleEndian(badExtraLength.AsSpan(badExtraLength.Length - sizeof(short)), 1);
@@ -958,6 +1131,8 @@ try
     Section("Explicit clientDisconnect");
     {
         var (E, eGot) = await Join(port, "eve", "Arena", 7);
+        var initForLateJoin = await E.ExpectTcp(ServerPackets.initTNHInstances);
+        Check(initForLateJoin.I() > 0, "late join receives current TNH state before tracked-object replay");
         Check(eGot.Any(packet => packet.id == ServerPackets.trackedObject),
               "joining client receives cached tracked objects during the handshake");
         var spawnA = await A.ExpectTcp(ServerPackets.spawnPlayer);
@@ -1220,6 +1395,14 @@ catch (Exception ex)
 {
     failures++;
     Console.WriteLine("  ERROR " + ex);
+}
+finally
+{
+    if (tlsDirectory != null)
+    {
+        try { Directory.Delete(tlsDirectory, true); }
+        catch { }
+    }
 }
 
 Console.WriteLine($"\n{checks - failures} of {checks} checks passed" + (failures > 0 ? $" ({failures} FAILED)" : ""));

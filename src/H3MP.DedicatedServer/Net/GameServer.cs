@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net.Sockets;
 using System.Threading.Channels;
 using H3MP.DedicatedServer.Handlers;
@@ -22,11 +24,13 @@ public sealed class GameServer
     public const int UdpMtu = 1300;   // same batching budget as upstream ServerSend.SendBatchedPackets
     private const int MaxQueuedLoopActions = 256;
     private const int MaxQueuedNetworkBytes = 64 * 1024 * 1024;
+    private const long UdpDropLogIntervalMs = 10_000;
 
     public ServerConfig Config { get; }
     public Logger Log { get; }
     public Rooms Rooms { get; } = new();
     public ObjectRegistry Objects { get; } = new();
+    public IReadOnlyDictionary<int, TNHSession> TNHSessions => _tnhSessions;
     public BanList Bans { get; }
     /// <summary>The port actually bound (differs from Config.Port when that is 0).</summary>
     public int Port { get; private set; }
@@ -35,10 +39,13 @@ public sealed class GameServer
     private readonly Dictionary<int, int> _activeInstances = new();    // instance -> player count (needed for TNH later)
     private readonly Dictionary<int, List<int>> _clientsWaitingUpDate = new();
     private readonly Dictionary<int, List<int>> _loadingClientsWaitingFrom = new();    // instance -> player count (needed for TNH later)
+    private readonly Dictionary<int, TNHSession> _tnhSessions = new();
+    private int _nextTnhInstance = 1;
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<int, long> _passthrough = new();
     private readonly Dictionary<int, long> _controllerRouted = new();
     private readonly Dictionary<string, long> _udpDrops = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _nextUdpDropLogMsByReason = new(StringComparer.Ordinal);
     private readonly ClientHandlers _handlers = new();
     private readonly Channel<LoopWork> _loop = Channel.CreateBounded<LoopWork>(
         new BoundedChannelOptions(MaxQueuedLoopActions)
@@ -58,6 +65,7 @@ public sealed class GameServer
     private TcpListener? _tcp;
     private UdpClient? _udp;
     private HttpListener? _metrics;
+    internal X509Certificate2? GameTlsCertificate { get; private set; }
     private int _tickQueued;
     private readonly Dictionary<System.Net.IPAddress, Queue<long>> _recentConnects = new();   // source IP -> recent connect times (ms)
     private long _lastSweepMs;
@@ -162,6 +170,34 @@ public sealed class GameServer
                 "Secure TCP/UDP transport is required by default. Configure JoinPassword with at least 16 UTF-8 bytes and keep JoinChallengeEnabled=true. " +
                 "Disable the encryption-required options only to allow insecure legacy clients.");
 
+        bool gameTlsRequired = Config.TcpEncryptionRequired || !string.IsNullOrEmpty(Config.JoinPassword);
+        if (gameTlsRequired)
+        {
+            if (string.IsNullOrWhiteSpace(Config.GameTlsCertificatePath))
+                throw new InvalidOperationException(
+                    "Authenticated game TCP requires GameTlsCertificatePath to reference a PKCS#12 certificate with its private key.");
+            try
+            {
+                GameTlsCertificate = new X509Certificate2(
+                    Config.GameTlsCertificatePath,
+                    Config.GameTlsCertificatePassword,
+                    X509KeyStorageFlags.EphemeralKeySet);
+                if (!GameTlsCertificate.HasPrivateKey)
+                    throw new InvalidOperationException("The configured game TLS certificate has no private key.");
+                if (DateTime.UtcNow < GameTlsCertificate.NotBefore.ToUniversalTime() ||
+                    DateTime.UtcNow > GameTlsCertificate.NotAfter.ToUniversalTime())
+                    throw new InvalidOperationException("The configured game TLS certificate is not currently valid.");
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException(
+                    $"Could not load game TLS certificate \"{Config.GameTlsCertificatePath}\": {ex.Message}", ex);
+            }
+
+            string fingerprint = Convert.ToHexString(SHA256.HashData(GameTlsCertificate.RawData));
+            Log.Info($"Game TCP TLS enabled; certificate SHA-256 fingerprint: {fingerprint}");
+        }
+
         if (!IPAddress.TryParse(Config.ListenAddress, out var listen))
             throw new ArgumentException($"ListenAddress \"{Config.ListenAddress}\" is not an IP address.");
         bool v6 = listen.AddressFamily == AddressFamily.InterNetworkV6;
@@ -221,6 +257,8 @@ public sealed class GameServer
         try { _metrics?.Stop(); } catch { }
         _loop.Writer.TryComplete();
         await Task.WhenAny(Task.WhenAll(_tasks), Task.Delay(2000));
+        GameTlsCertificate?.Dispose();
+        GameTlsCertificate = null;
         Log.Info("Server stopped.");
     }
 
@@ -290,7 +328,10 @@ public sealed class GameServer
             Log.Error($"Could not start metrics listener on {prefix}: {ex.Message}");
             return;
         }
-        Log.Info($"Metrics listener started on {prefix}.");
+        if (IPAddress.IsLoopback(address))
+            Log.Info($"Metrics listener started on {prefix}.");
+        else
+            Log.Warn($"Metrics listener started on {prefix} without authentication; restrict access to trusted networks.");
 
         while (!_cts.IsCancellationRequested)
         {
@@ -514,7 +555,8 @@ public sealed class GameServer
         {
             if (_slots[id] != null) continue;
             tcp.NoDelay = true;
-            var conn = new ClientConnection(this, id, tcp, NowMs);
+            var conn = new ClientConnection(this, id, tcp, NowMs,
+                Config.TcpEncryptionRequired || !string.IsNullOrEmpty(Config.JoinPassword));
             _slots[id] = conn;
             conn.Start();
             Log.Info($"Incoming connection from {remote} assigned slot {id}.");
@@ -698,8 +740,12 @@ public sealed class GameServer
     {
         _udpDrops.TryGetValue(reason, out long count);
         _udpDrops[reason] = ++count;
-        if (count == 1 || count % 100 == 0)
+        long now = NowMs;
+        if (!_nextUdpDropLogMsByReason.TryGetValue(reason, out long nextLogMs) || now >= nextLogMs)
+        {
+            _nextUdpDropLogMsByReason[reason] = now + UdpDropLogIntervalMs;
             Log.Debug($"Dropped UDP datagram reason={reason} remote={endpoint} count={count}.");
+        }
     }
 
     internal void HandlePacket(ClientConnection conn, byte[] payload, bool udp, int depth = 0)
@@ -1434,6 +1480,8 @@ public sealed class GameServer
         RequestObjectSync(c);
         ServerSend.ConnectSync(c, inControl);
         ServerSend.ConnectionComplete(c);
+        if (_tnhSessions.Count > 0)
+            ServerSend.InitTNHInstances(this, c);
 
         Log.Info($"Player {c.Id} \"{Logger.Clean(username)}\" from {c.RemoteAddress} joined scene \"{Logger.Clean(scene)}\" " +
                  $"instance {instance}. {PlayerCount}/{Config.MaxClientCount} online.");
@@ -1479,10 +1527,84 @@ public sealed class GameServer
         }
         Rooms.Remove(p.Scene, p.Instance, p.Id);
         ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
+        RemoveFromTNHSessions(p.Id);
         BumpInstance(p.Instance, -1);
         Log.Info($"Player {p.Id} \"{Logger.Clean(p.Username)}\" left ({reason}). {PlayerCount} online.");
         ServerSend.ClientDisconnect(this, p.Id);
         PublishIndexPlayerCount();
+    }
+
+    internal TNHSession CreateTNHSession(int instance, int hostId)
+    {
+        if (!_tnhSessions.TryGetValue(instance, out var session))
+        {
+            session = new TNHSession(instance);
+            _tnhSessions.Add(instance, session);
+        }
+        session.HostId = hostId;
+        session.PlayerIds.Add(hostId);
+        return session;
+    }
+
+    internal TNHSession AllocateTNHSession(int hostId)
+    {
+        int instance;
+        do
+        {
+            instance = _nextTnhInstance++;
+        } while (_tnhSessions.ContainsKey(instance));
+        return CreateTNHSession(instance, hostId);
+    }
+
+    internal bool TryGetTNHSession(int instance, out TNHSession session)
+        => _tnhSessions.TryGetValue(instance, out session!);
+
+    internal bool AddTNHPlayer(int instance, int playerId)
+    {
+        if (!_tnhSessions.TryGetValue(instance, out var session)) return false;
+        session.PlayerIds.Add(playerId);
+        if (!session.CurrentlyPlaying.Add(playerId)) return true;
+        session.Played.Add(playerId);
+        if (session.CurrentlyPlaying.Count == 1)
+        {
+            session.Controller = session.HostId == playerId
+                ? playerId
+                : session.CurrentlyPlaying.Min();
+            ServerSend.SetTNHController(this, instance, session.Controller);
+        }
+        return true;
+    }
+
+    internal bool RemoveTNHPlayer(int instance, int playerId)
+    {
+        if (!_tnhSessions.TryGetValue(instance, out var session)) return false;
+        session.PlayerIds.Remove(playerId);
+        session.CurrentlyPlaying.Remove(playerId);
+        session.Dead.Remove(playerId);
+        if (session.Initializer == playerId)
+        {
+            session.Initializer = -1;
+            session.InitializationRequested = false;
+        }
+        if (session.CurrentlyPlaying.Count == 0)
+        {
+            session.ResetRun();
+        }
+        else if (session.Controller == playerId)
+        {
+            int newController = session.CurrentlyPlaying.Contains(session.HostId)
+                ? session.HostId
+                : session.CurrentlyPlaying.Min();
+            session.Controller = newController;
+            ServerSend.SetTNHController(this, instance, newController);
+        }
+        return true;
+    }
+
+    private void RemoveFromTNHSessions(int playerId)
+    {
+        foreach (int instance in _tnhSessions.Keys.ToArray())
+            RemoveTNHPlayer(instance, playerId);
     }
 
     internal void OnIndexServerListed(IndexServerClient client, int generation, int entryId)

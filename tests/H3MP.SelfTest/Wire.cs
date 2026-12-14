@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Channels;
 using H3MP.DedicatedServer.Net;
@@ -21,6 +24,7 @@ sealed class W
     public W L(long v) { _bw.Write(v); return this; }
     public W F(float v) { _bw.Write(v); return this; }
     public W Sh(short v) { _bw.Write(v); return this; }
+    public W By(byte v) { _bw.Write(v); return this; }
     public W B(bool v) { _bw.Write(v ? (byte)1 : (byte)0); return this; }
     public W S(string s) { var b = Encoding.ASCII.GetBytes(s); _bw.Write(b.Length); _bw.Write(b); return this; }
     public W V(float x, float y, float z) => F(x).F(y).F(z);
@@ -63,14 +67,25 @@ sealed class TestClient : IDisposable
     private readonly TcpClient _tcp = new();
     private readonly UdpClient _udp = new(new IPEndPoint(IPAddress.Loopback, 0));
     private readonly CancellationTokenSource _cts = new();
-    private NetworkStream _ns = null!;
+    private Stream _ns = null!;
 
-    public static async Task<TestClient> ConnectAsync(int port)
+    public static async Task<TestClient> ConnectAsync(
+        int port, bool useTls = false, bool trustTestCertificate = false)
     {
         var c = new TestClient();
         await c._tcp.ConnectAsync(IPAddress.Loopback, port);
         c._tcp.NoDelay = true;
-        c._ns = c._tcp.GetStream();
+        if (useTls)
+        {
+            var tls = new SslStream(c._tcp.GetStream(), false,
+                (_, certificate, _, errors) => trustTestCertificate
+                    ? certificate != null
+                    : certificate != null && errors == SslPolicyErrors.None);
+            await tls.AuthenticateAsClientAsync("localhost", new X509CertificateCollection(),
+                SslProtocols.Tls12, checkCertificateRevocation: false);
+            c._ns = tls;
+        }
+        else c._ns = c._tcp.GetStream();
         c._udp.Connect(IPAddress.Loopback, port);
         _ = Task.Run(c.TcpLoop);
         _ = Task.Run(c.UdpLoop);

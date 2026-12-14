@@ -62,6 +62,44 @@ internal sealed class ClientHandlers
         Register(ClientPackets.updateObjectRequest, (s, c, p) => s.HandleRegistryPacket(c, ClientPackets.updateObjectRequest, p));
         Register(ClientPackets.DoneSendingUpdaToDateObjects, (s, c, p) => s.HandleRegistryPacket(c, ClientPackets.DoneSendingUpdaToDateObjects, p));
         Register(ClientPackets.DoneLoadingScene, (s, c, p) => s.HandleRegistryPacket(c, ClientPackets.DoneLoadingScene, p));
+        Register(ClientPackets.addTNHInstance, AddTNHInstance);
+        Register(ClientPackets.addTNHCurrentlyPlaying, AddTNHCurrentlyPlaying);
+        Register(ClientPackets.removeTNHCurrentlyPlaying, RemoveTNHCurrentlyPlaying);
+        Register(ClientPackets.setTNHProgression, SetTNHProgression);
+        Register(ClientPackets.setTNHEquipment, SetTNHEquipment);
+        Register(ClientPackets.setTNHHealthMode, SetTNHHealthMode);
+        Register(ClientPackets.setTNHTargetMode, SetTNHTargetMode);
+        Register(ClientPackets.setTNHAIDifficulty, SetTNHAIDifficulty);
+        Register(ClientPackets.setTNHRadarMode, SetTNHRadarMode);
+        Register(ClientPackets.setTNHItemSpawnerMode, SetTNHItemSpawnerMode);
+        Register(ClientPackets.setTNHBackpackMode, SetTNHBackpackMode);
+        Register(ClientPackets.setTNHHealthMult, SetTNHHealthMult);
+        Register(ClientPackets.setTNHSosigGunReload, SetTNHSosigGunReload);
+        Register(ClientPackets.setTNHSeed, SetTNHSeed);
+        Register(ClientPackets.setTNHLevelID, SetTNHLevelId);
+        Register(ClientPackets.setTNHController, SetTNHController);
+        Register(ClientPackets.TNHPlayerDied, TNHPlayerDied);
+        Register(ClientPackets.TNHAddTokens, TNHAddTokens);
+        Register(ClientPackets.TNHSosigKill, TNHSosigKill);
+        Register(ClientPackets.TNHHoldPointSystemNode, TNHHoldPointSystemNode);
+        Register(ClientPackets.TNHHoldBeginChallenge, TNHHoldBeginChallenge);
+        Register(ClientPackets.TNHSetLevel, TNHSetLevel);
+        Register(ClientPackets.TNHSetPhaseTake, TNHSetPhaseTake);
+        Register(ClientPackets.TNHHoldCompletePhase, TNHHoldCompletePhase);
+        Register(ClientPackets.TNHHoldPointFailOut, TNHHoldPointFailOut);
+        Register(ClientPackets.TNHSetPhaseComplete, TNHSetPhaseComplete);
+        Register(ClientPackets.TNHSetPhase, TNHSetPhase);
+        Register(ClientPackets.TNHHoldPointBeginAnalyzing, TNHHoldPointBeginAnalyzing);
+        Register(ClientPackets.TNHHoldPointRaiseBarriers, TNHHoldPointRaiseBarriers);
+        Register(ClientPackets.TNHHoldIdentifyEncryption, TNHHoldIdentifyEncryption);
+        Register(ClientPackets.TNHHoldPointBeginPhase, TNHHoldPointBeginPhase);
+        Register(ClientPackets.TNHHoldPointCompleteHold, TNHHoldPointCompleteHold);
+        Register(ClientPackets.TNHSetPhaseHold, TNHSetPhaseHold);
+        Register(ClientPackets.resetTNH, ResetTNH);
+        Register(ClientPackets.reviveTNHPlayer, ReviveTNHPlayer);
+        Register(ClientPackets.requestTNHInit, RequestTNHInitialization);
+        Register(ClientPackets.TNHInit, TNHInitializer);
+        Register(ClientPackets.TNHHostStartHold, TNHHostStartHold);
     }
 
     private void Register(ClientPackets id, Action<GameServer, ClientConnection, Packet> h)
@@ -99,6 +137,27 @@ internal sealed class ClientHandlers
         if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) ||
             !float.IsFinite(value.Z) || !float.IsFinite(value.W))
             throw new ProtocolException($"{what} contains a non-finite value.");
+    }
+
+    private static TNHSession RequireTNH(GameServer s, int instance)
+    {
+        if (!s.TryGetTNHSession(instance, out var session))
+            throw new ProtocolException($"unknown TNH instance {instance}.");
+        return session;
+    }
+
+    private static void RequireMember(TNHSession session, int playerId)
+    {
+        if (!session.PlayerIds.Contains(playerId))
+            throw new ProtocolException($"player {playerId} is not in TNH instance {session.Instance}.");
+    }
+
+    private static int ReadBoundedSetting(Packet p, string name, int min = -1, int max = 1_000_000)
+    {
+        int value = p.ReadInt();
+        if (value < min || value > max)
+            throw new ProtocolException($"{name} out of range: {value}.");
+        return value;
     }
 
     // ------------------------------------------------------------------------------------
@@ -311,6 +370,437 @@ internal sealed class ClientHandlers
     /// <summary>[int trackedId][opaque upstream Damage fields], delivered to the object's controller.</summary>
     private static void BreakableGlassDamage(GameServer s, ClientConnection c, Packet p)
         => s.RelayBreakableGlassDamage(c, p.ReadInt(), p.PeekRemaining());
+
+    private static void AddTNHInstance(GameServer s, ClientConnection c, Packet p)
+    {
+        int hostId = p.ReadInt();
+        bool letPeopleJoin = p.ReadBool();
+        int progression = p.ReadInt();
+        int healthMode = p.ReadInt();
+        int equipment = p.ReadInt();
+        int target = p.ReadInt();
+        int aiDifficulty = p.ReadInt();
+        int radar = p.ReadInt();
+        int itemSpawner = p.ReadInt();
+        int backpack = p.ReadInt();
+        int healthMultiplier = p.ReadInt();
+        int sosiggunReload = p.ReadInt();
+        int seed = p.ReadInt();
+        string levelId = ReadBounded(p, 256, "TNH level ID");
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in addTNHInstance.");
+        if (hostId != c.Id) throw new ProtocolException($"TNH host ID {hostId} does not match client {c.Id}.");
+
+        var session = s.AllocateTNHSession(hostId);
+        session.LetPeopleJoin = letPeopleJoin;
+        session.ProgressionSetting = progression;
+        session.HealthModeSetting = healthMode;
+        session.EquipmentModeSetting = equipment;
+        session.TargetModeSetting = target;
+        session.AiDifficultySetting = aiDifficulty;
+        session.RadarModeSetting = radar;
+        session.ItemSpawnerMode = itemSpawner;
+        session.BackpackMode = backpack;
+        session.HealthMultiplier = healthMultiplier;
+        session.SosiggunReloadSetting = sosiggunReload;
+        session.Seed = seed;
+        session.LevelId = levelId;
+        ServerSend.AddTNHInstance(s, session);
+    }
+
+    private static void AddTNHCurrentlyPlaying(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in addTNHCurrentlyPlaying.");
+        if (s.TryGetTNHSession(instance, out var existing) && existing.CurrentlyPlaying.Contains(c.Id))
+            return;
+        if (!s.AddTNHPlayer(instance, c.Id)) throw new ProtocolException($"unknown TNH instance {instance}.");
+        ServerSend.AddTNHCurrentlyPlaying(s, instance, c.Id);
+    }
+
+    private static void RemoveTNHCurrentlyPlaying(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in removeTNHCurrentlyPlaying.");
+        if (!s.RemoveTNHPlayer(instance, c.Id)) throw new ProtocolException($"unknown TNH instance {instance}.");
+        ServerSend.RemoveTNHCurrentlyPlaying(s, instance, c.Id);
+    }
+
+    private static void SetTNHProgression(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.ProgressionSetting = value,
+            ServerSend.SetTNHProgression, "setTNHProgression");
+
+    private static void SetTNHEquipment(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.EquipmentModeSetting = value,
+            ServerSend.SetTNHEquipment, "setTNHEquipment");
+
+    private static void SetTNHHealthMode(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.HealthModeSetting = value,
+            ServerSend.SetTNHHealthMode, "setTNHHealthMode");
+
+    private static void SetTNHTargetMode(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.TargetModeSetting = value,
+            ServerSend.SetTNHTargetMode, "setTNHTargetMode");
+
+    private static void SetTNHAIDifficulty(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.AiDifficultySetting = value,
+            ServerSend.SetTNHAIDifficulty, "setTNHAIDifficulty");
+
+    private static void SetTNHRadarMode(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.RadarModeSetting = value,
+            ServerSend.SetTNHRadarMode, "setTNHRadarMode");
+
+    private static void SetTNHItemSpawnerMode(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.ItemSpawnerMode = value,
+            ServerSend.SetTNHItemSpawnerMode, "setTNHItemSpawnerMode");
+
+    private static void SetTNHBackpackMode(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.BackpackMode = value,
+            ServerSend.SetTNHBackpackMode, "setTNHBackpackMode");
+
+    private static void SetTNHHealthMult(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.HealthMultiplier = value,
+            ServerSend.SetTNHHealthMult, "setTNHHealthMult");
+
+    private static void SetTNHSosigGunReload(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.SosiggunReloadSetting = value,
+            ServerSend.SetTNHSosigGunReload, "setTNHSosigGunReload");
+
+    private static void SetTNHSeed(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSetting(s, c, p, (session, value) => session.Seed = value,
+            ServerSend.SetTNHSeed, "setTNHSeed");
+
+    private static void SetTNHSetting(GameServer s, ClientConnection c, Packet p,
+        Action<TNHSession, int> apply,
+        Action<GameServer, int, int> relay,
+        string packetName)
+    {
+        int value = ReadBoundedSetting(p, packetName);
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException($"trailing bytes in {packetName}.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        apply(session, value);
+        relay(s, instance, value);
+    }
+
+    private static void SetTNHLevelId(GameServer s, ClientConnection c, Packet p)
+    {
+        string levelId = ReadBounded(p, 256, "TNH level ID");
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in setTNHLevelID.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.LevelId = levelId;
+        ServerSend.SetTNHLevelId(s, instance, levelId);
+    }
+
+    private static void SetTNHController(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int controller = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in setTNHController.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        RequireMember(session, controller);
+        session.Controller = controller;
+        ServerSend.SetTNHController(s, instance, controller);
+    }
+
+    private static void TNHPlayerDied(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int playerId = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHPlayerDied.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (playerId != c.Id) throw new ProtocolException($"TNH player death ID {playerId} differs from client {c.Id}.");
+        session.Dead.Add(playerId);
+        ServerSend.TNHPlayerDied(s, instance, playerId);
+    }
+
+    private static void TNHAddTokens(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int amount = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHAddTokens.");
+        if (amount < -1_000_000 || amount > 1_000_000)
+            throw new ProtocolException($"invalid TNH token amount {amount}.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (session.Controller == c.Id)
+            session.TokenCount = Math.Max(0, session.TokenCount + amount);
+        ServerSend.TNHAddTokens(s, instance, amount);
+    }
+
+    private static void TNHSosigKill(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int trackedId = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSosigKill.");
+        if (trackedId < 0) throw new ProtocolException("negative tracked-ID in TNHSosigKill.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        ServerSend.TNHSosigKill(s, instance, trackedId);
+    }
+
+    private static void TNHHoldPointSystemNode(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int level = p.ReadInt();
+        int holdIndex = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldPointSystemNode.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.Level = level;
+        session.HoldIndex = holdIndex;
+        ServerSend.TNHHoldPointSystemNode(s, instance, level, holdIndex);
+    }
+
+    private static void TNHHoldBeginChallenge(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        bool fromController = p.ReadBool();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldBeginChallenge.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (session.Controller != c.Id && fromController)
+            throw new ProtocolException($"client {c.Id} is not TNH controller {session.Controller}.");
+        session.HoldOngoing = true;
+        session.HoldState = 0;
+        ServerSend.TNHHoldBeginChallenge(s, instance, fromController);
+    }
+
+    private static void TNHSetLevel(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int level = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSetLevel.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (level < -1 || level > 1000) throw new ProtocolException($"invalid TNH level {level}.");
+        session.Level = level;
+        ServerSend.TNHSetLevel(s, instance, level);
+    }
+
+    private static void TNHSetPhaseTake(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int holdIndex = p.ReadInt();
+        int count = p.ReadInt();
+        if (count < 0 || count > 1024) throw new ProtocolException($"invalid TNH supply count {count}.");
+        var indices = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            indices[i] = p.ReadInt();
+            if (indices[i] < -1 || indices[i] > 1000)
+                throw new ProtocolException($"invalid TNH supply index {indices[i]}.");
+        }
+        bool init = p.ReadBool();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSetPhaseTake.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldIndex = holdIndex;
+        session.Phase = 1;
+        session.ActiveSupplyPointIndices.Clear();
+        session.ActiveSupplyPointIndices.AddRange(indices);
+        ServerSend.TNHSetPhaseTake(s, instance, holdIndex, indices, init);
+    }
+
+    private static void TNHSetPhaseHold(GameServer s, ClientConnection c, Packet p)
+        => SetTNHSimplePhase(s, c, p, 2, ServerSend.TNHSetPhaseHold, "TNHSetPhaseHold");
+
+    private static void TNHHoldCompletePhase(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHHoldCompletePhase");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldState = 3;
+        session.RaisedBarriers.Clear();
+        session.RaisedBarrierPrefabIndices.Clear();
+        ServerSend.TNHHoldCompletePhase(s, instance);
+    }
+
+    private static void TNHHoldPointFailOut(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHHoldPointFailOut");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldOngoing = false;
+        session.HoldState = 0;
+        ServerSend.TNHHoldPointFailOut(s, instance);
+    }
+
+    private static void TNHHoldPointBeginPhase(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHHoldPointBeginPhase");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldOngoing = true;
+        session.HoldState = 0;
+        ServerSend.TNHHoldPointBeginPhase(s, instance);
+    }
+
+    private static void TNHHoldPointCompleteHold(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHHoldPointCompleteHold");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldOngoing = false;
+        session.HoldState = 0;
+        ServerSend.TNHHoldPointCompleteHold(s, instance);
+    }
+
+    private static void TNHSetPhaseComplete(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHSetPhaseComplete");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.ResetRun();
+        ServerSend.TNHSetPhaseComplete(s, instance);
+    }
+
+    private static void TNHSetPhase(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        short phase = p.ReadShort();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSetPhase.");
+        if (phase < 0 || phase > 100) throw new ProtocolException($"invalid TNH phase {phase}.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.Phase = phase;
+        ServerSend.TNHSetPhase(s, instance, phase);
+    }
+
+    private static void SetTNHSimplePhase(GameServer s, ClientConnection c, Packet p, short phase,
+        Action<GameServer, int> relay, string packetName)
+    {
+        int instance = ReadTNHInstancePacket(p, packetName);
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.Phase = phase;
+        relay(s, instance);
+    }
+
+    private static int ReadTNHInstancePacket(Packet p, string packetName)
+    {
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException($"trailing bytes in {packetName}.");
+        return instance;
+    }
+
+    private static void TNHHoldPointBeginAnalyzing(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        float countdown = p.ReadFloat();
+        if (!float.IsFinite(countdown) || countdown < 0 || countdown > 3600)
+            throw new ProtocolException($"invalid TNH analysis countdown {countdown}.");
+        int count = p.ReadByte();
+        if ((count & 1) != 0) throw new ProtocolException($"TNH warp-in data count must be even: {count}.");
+        if (count > 254) throw new ProtocolException($"invalid TNH warp-in data count {count}.");
+        var warpIn = new List<Vector3State>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var value = p.ReadVector3();
+            RequireFinite(value, "TNH warp-in position");
+            warpIn.Add(new Vector3State(value.X, value.Y, value.Z));
+        }
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldPointBeginAnalyzing.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldState = 1;
+        session.TickDownToIdentification = countdown;
+        session.WarpInData.Clear();
+        session.WarpInData.AddRange(warpIn);
+        ServerSend.TNHHoldPointBeginAnalyzing(s, instance, countdown, warpIn);
+    }
+
+    private static void TNHHoldPointRaiseBarriers(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        int count = p.ReadInt();
+        if (count < 0 || count > 1024) throw new ProtocolException($"invalid TNH barrier count {count}.");
+        var barriers = new int[count];
+        var prefabs = new int[count];
+        for (int i = 0; i < count; i++) barriers[i] = p.ReadInt();
+        for (int i = 0; i < count; i++) prefabs[i] = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHHoldPointRaiseBarriers.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.RaisedBarriers.Clear();
+        session.RaisedBarriers.AddRange(barriers);
+        session.RaisedBarrierPrefabIndices.Clear();
+        session.RaisedBarrierPrefabIndices.AddRange(prefabs);
+        ServerSend.TNHHoldPointRaiseBarriers(s, instance, barriers, prefabs);
+    }
+
+    private static void TNHHoldIdentifyEncryption(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHHoldIdentifyEncryption");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.HoldState = 2;
+        session.TickDownToFailure = 120f;
+        ServerSend.TNHHoldIdentifyEncryption(s, instance);
+    }
+
+    private static void ResetTNH(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "resetTNH");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        session.ResetRun();
+        ServerSend.ResetTNH(s, instance);
+    }
+
+    private static void ReviveTNHPlayer(GameServer s, ClientConnection c, Packet p)
+    {
+        int playerId = p.ReadInt();
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in reviveTNHPlayer.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (!session.Dead.Contains(playerId))
+            throw new ProtocolException($"TNH player {playerId} is not dead in instance {instance}.");
+        session.Dead.Remove(playerId);
+        ServerSend.ReviveTNHPlayer(s, instance, playerId);
+    }
+
+    private static void RequestTNHInitialization(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in requestTNHInit.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (session.Initializer == -1)
+        {
+            session.Initializer = c.Id;
+            session.InitializationRequested = true;
+            ServerSend.TNHInitializer(s, instance, c.Id);
+        }
+    }
+
+    private static void TNHInitializer(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHInit.");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (session.Initializer != c.Id)
+            throw new ProtocolException($"client {c.Id} is not TNH initializer {session.Initializer}.");
+        session.InitializationRequested = false;
+        ServerSend.TNHInitializer(s, instance, c.Id);
+    }
+
+    private static void TNHHostStartHold(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = ReadTNHInstancePacket(p, "TNHHostStartHold");
+        var session = RequireTNH(s, instance);
+        RequireMember(session, c.Id);
+        if (session.HoldOngoing) return;
+        session.HoldOngoing = true;
+        session.HoldState = 0;
+        ServerSend.TNHHostStartHold(s, instance);
+    }
 
     /// <summary>
     /// Clients upload most UDP traffic (player state included) as batches:
