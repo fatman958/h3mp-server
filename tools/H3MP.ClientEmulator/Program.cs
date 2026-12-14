@@ -66,6 +66,12 @@ static async Task RunClientsAsync(EmulatorOptions options, CancellationToken sto
             client.AllPeerStatesSeen.WaitAsync(TimeSpan.FromSeconds(5), run.Token)));
 
         Console.WriteLine($"Sync check passed: {clients.Count} clients joined the same room, saw all peers, and received their pose updates.");
+        if (options.TestTnh)
+        {
+            await Task.WhenAll(clients.Select(client =>
+                client.RunTakeAndHoldCheckAsync(run.Token)));
+            Console.WriteLine("Take & Hold check passed: session, membership, settings, level/phase/hold, death, tokens, completion, and reset were relayed.");
+        }
         if (options.DurationSeconds == 0)
             await Task.Delay(Timeout.InfiniteTimeSpan, stopToken);
         else
@@ -93,6 +99,9 @@ internal sealed record EmulatorOptions(
     int Iff,
     int Color,
     string JoinPassword,
+    string ServerTlsName,
+    string ServerCertificateSha256,
+    bool RequireTls,
     int ClientCount,
     int DurationSeconds,
     int StateHz,
@@ -100,16 +109,23 @@ internal sealed record EmulatorOptions(
     float Y,
     float Z,
     bool PositionSpecified,
-    bool Verbose)
+    bool Verbose,
+    bool TestTnh)
 {
     public static EmulatorOptions Parse(string[] args)
     {
         string host = "127.0.0.1";
         int port = 7863, instance = 0, iff = 0, color = 0, clients = 1, duration = 0, stateHz = 60;
         string joinPassword = Environment.GetEnvironmentVariable("H3MP_JOIN_PASSWORD") ?? "";
+        string serverTlsName = Environment.GetEnvironmentVariable("H3MP_SERVER_TLS_NAME") ?? "";
+        string serverCertificateSha256 =
+            Environment.GetEnvironmentVariable("H3MP_SERVER_CERTIFICATE_SHA256") ?? "";
+        string requireTlsValue = Environment.GetEnvironmentVariable("H3MP_REQUIRE_TLS") ?? "";
+        bool requireTls = !bool.TryParse(requireTlsValue, out bool configuredTls) || configuredTls;
         float x = 0f, y = 0f, z = 0f;
         string name = "H3MP-TestClient", scene = "IndoorRange_Updated";
         bool positionSpecified = false, verbose = false;
+        bool testTnh = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -129,6 +145,7 @@ internal sealed record EmulatorOptions(
                 case "--z": z = ParseFloat(Next(), "--z"); positionSpecified = true; break;
                 case "--duration-seconds": duration = ParseInt(Next(), "--duration-seconds"); break;
                 case "--verbose": verbose = true; break;
+                case "--test-tnh": testTnh = true; break;
                 default: throw new ArgumentException($"Unknown argument: {args[i]}");
             }
 
@@ -152,9 +169,14 @@ internal sealed record EmulatorOptions(
         if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
             throw new ArgumentException("--x, --y, and --z must be finite numbers.");
         if (duration < 0) throw new ArgumentException("--duration-seconds cannot be negative.");
+        string normalizedPin = serverCertificateSha256.Replace(":", "").Replace(" ", "").Trim();
+        if (normalizedPin.Length != 0 &&
+            (normalizedPin.Length != 64 || normalizedPin.Any(character => !Uri.IsHexDigit(character))))
+            throw new ArgumentException("H3MP_SERVER_CERTIFICATE_SHA256 must be a 64-digit SHA-256 fingerprint.");
 
-        return new(host, port, name, scene, instance, iff, color, joinPassword, clients, duration, stateHz,
-                   x, y, z, positionSpecified, verbose);
+        return new(host, port, name, scene, instance, iff, color, joinPassword, serverTlsName,
+                   serverCertificateSha256, requireTls, clients, duration, stateHz, x, y, z,
+                   positionSpecified, verbose, testTnh);
     }
 
     private static int ParseInt(string value, string option)
@@ -182,7 +204,11 @@ internal sealed record EmulatorOptions(
             "  --x/--y/--z N               Set explicit position; otherwise auto-place near a real H3VR player\n" +
             "  --state-hz N                Stationary pose updates per second (default 60)\n" +
             "  --duration-seconds N        Stay connected after sync; 0 runs until Ctrl+C (default 0)\n" +
+            "  --test-tnh                  Run a Take & Hold protocol smoke test after peer/object sync\n" +
             "  --verbose                   Print otherwise-summarized packets\n\n" +
+            "TLS environment: H3MP_REQUIRE_TLS=true (default), H3MP_SERVER_TLS_NAME, and\n" +
+            "H3MP_SERVER_CERTIFICATE_SHA256 (for an out-of-band verified self-signed certificate pin).\n" +
+            "H3MP_JOIN_PASSWORD is also required for secure/password-protected servers.\n\n" +
             "This wire-level test client sends a stationary player pose; it does not load Unity or create game objects.");
     }
 }

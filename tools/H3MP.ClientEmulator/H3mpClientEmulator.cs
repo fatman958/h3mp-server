@@ -2,7 +2,11 @@ using System.Collections.Concurrent;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
 using H3MP.DedicatedServer.Net;
 
@@ -39,6 +43,14 @@ internal sealed class H3mpClientEmulator
     private int _trackedObjectsReceived;
     private int _autoPlaced;
     private bool _serverClosed;
+    private int _tnhInstance = -1;
+    private bool _tnhSessionSeen;
+    private int _tnhEventCount;
+    private Stream? _activeStream;
+    private readonly TaskCompletionSource _tnhSessionSignal = NewSignal();
+    private readonly TaskCompletionSource _tnhMembershipSignal = NewSignal();
+    private readonly TaskCompletionSource _tnhResetSignal = NewSignal();
+    private readonly TaskCompletionSource _tnhCheckComplete = NewSignal();
 
     public H3mpClientEmulator(
         EmulatorOptions options,
@@ -64,11 +76,63 @@ internal sealed class H3mpClientEmulator
     public Task AllPeersSeen => _allPeersSeen.Task;
     public Task AllPeerStatesSeen => _allPeerStatesSeen.Task;
 
+    public async Task RunTakeAndHoldCheckAsync(CancellationToken cancellationToken)
+    {
+        if (!_options.TestTnh) return;
+        Stream stream = _activeStream ?? throw new InvalidOperationException("Take & Hold check started before the emulator joined.");
+
+        if (_clientId == 1)
+        {
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.AddTNHInstance)
+                .Write(_clientId).Write(true)
+                .Write(1).Write(2).Write(3).Write(4).Write(5).Write(1)
+                .Write(1).Write(1).Write(1).Write(1).Write(1234)
+                .Write("EmulatorTNH").ToFramed(), cancellationToken);
+            await _tnhSessionSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.AddTNHCurrentlyPlaying)
+                .Write(_tnhInstance).ToFramed(), cancellationToken);
+            await _tnhMembershipSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.SetTNHProgression)
+                .Write(2).Write(_tnhInstance).ToFramed(), cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHSetLevel)
+                .Write(_tnhInstance).Write(3).ToFramed(), cancellationToken);
+
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHSetPhaseTake)
+                .Write(_tnhInstance).Write(4).Write(2).Write(1).Write(5).Write(false).ToFramed(),
+                cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHHoldPointBeginAnalyzing)
+                .Write(_tnhInstance).Write(12.5f).Write((byte)2)
+                .Write(1f).Write(2f).Write(3f).Write(4f).Write(5f).Write(6f).ToFramed(),
+                cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHHoldPointRaiseBarriers)
+                .Write(_tnhInstance).Write(2).Write(3).Write(7).Write(1).Write(4).ToFramed(),
+                cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHPlayerDied)
+                .Write(_tnhInstance).Write(_clientId).ToFramed(), cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHAddTokens)
+                .Write(_tnhInstance).Write(25).ToFramed(), cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.TNHSetPhaseComplete)
+                .Write(_tnhInstance).ToFramed(), cancellationToken);
+            await SendTcpAsync(stream, new PacketWriter((int)ClientPacket.ResetTNH)
+                .Write(_tnhInstance).ToFramed(), cancellationToken);
+            await _tnhResetSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        }
+        else
+        {
+            await _tnhResetSignal.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+
+        _tnhCheckComplete.TrySetResult();
+        Console.WriteLine($"Client {_clientId}: Take & Hold protocol check complete.");
+    }
+
     public async Task RunAsync(CancellationToken stopToken)
     {
         TcpClient? tcp = null;
         UdpClient? udp = null;
-        NetworkStream? stream = null;
+        Stream? stream = null;
         Task? tcpReader = null;
         Task? udpReader = null;
 
@@ -80,6 +144,20 @@ internal sealed class H3mpClientEmulator
                 throw new IOException("Connected TCP socket has no remote endpoint.");
             udp.Connect(remote);
             stream = tcp.GetStream();
+            if (_options.RequireTls || !string.IsNullOrEmpty(_options.JoinPassword))
+            {
+                string targetHost = string.IsNullOrWhiteSpace(_options.ServerTlsName)
+                    ? _options.Host
+                    : _options.ServerTlsName;
+                var tls = new SslStream((NetworkStream)stream, false, ValidateServerCertificate);
+                await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = targetHost,
+                    EnabledSslProtocols = SslProtocols.Tls12,
+                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                }, stopToken);
+                stream = tls;
+            }
 
             using (var handshakeTimeout = CancellationTokenSource.CreateLinkedTokenSource(stopToken))
             {
@@ -88,6 +166,7 @@ internal sealed class H3mpClientEmulator
             }
 
             _joined.TrySetResult();
+            _activeStream = stream;
             tcpReader = ReadTcpLoopAsync(stream, stopToken);
             udpReader = ReadUdpLoopAsync(udp, stopToken);
             await RunSessionAsync(stream, udp, stopToken);
@@ -118,6 +197,7 @@ internal sealed class H3mpClientEmulator
                 }
             }
 
+            stream?.Dispose();
             tcp?.Close();
             udp?.Dispose();
             if (tcpReader != null) await ObserveShutdownAsync(tcpReader);
@@ -133,9 +213,29 @@ internal sealed class H3mpClientEmulator
            $"distinct peer poses={_peerStateSenders.Count}/{_expectedPeerNotifications}, " +
            $"auto-placed={Volatile.Read(ref _autoPlaced) == 1}, " +
            $"tracked objects received={Volatile.Read(ref _trackedObjectsReceived)}, " +
+           $"TNH session={(_tnhSessionSeen ? _tnhInstance : -1)}, TNH events={Volatile.Read(ref _tnhEventCount)}, " +
            $"sync targets=[{string.Join(",", _syncTargets)}].";
 
-    private async Task JoinAsync(NetworkStream stream, UdpClient udp, CancellationToken cancellationToken)
+    private bool ValidateServerCertificate(
+        object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+    {
+        if (certificate == null) return false;
+        string configured = _options.ServerCertificateSha256.Replace(":", "").Replace(" ", "").Trim();
+        if (configured.Length == 0) return errors == SslPolicyErrors.None;
+        if (configured.Length != 64) return false;
+
+        byte[] fingerprint = SHA256.HashData(certificate.GetRawCertData());
+        string actual = Convert.ToHexString(fingerprint);
+        int difference = 0;
+        for (int i = 0; i < configured.Length; i++)
+        {
+            if (!Uri.IsHexDigit(configured[i])) return false;
+            difference |= char.ToUpperInvariant(configured[i]) ^ actual[i];
+        }
+        return difference == 0;
+    }
+
+    private async Task JoinAsync(Stream stream, UdpClient udp, CancellationToken cancellationToken)
     {
         Console.WriteLine($"Connecting {_options.Name} to {_options.Host}:{_options.Port}...");
         byte[] welcomePayload = await ReadFrameAsync(stream, cancellationToken);
@@ -221,7 +321,7 @@ internal sealed class H3mpClientEmulator
         }
     }
 
-    private async Task RunSessionAsync(NetworkStream stream, UdpClient udp, CancellationToken cancellationToken)
+    private async Task RunSessionAsync(Stream stream, UdpClient udp, CancellationToken cancellationToken)
     {
         var clock = Stopwatch.StartNew();
         long nextPing = 0;
@@ -304,7 +404,7 @@ internal sealed class H3mpClientEmulator
     }
 
     private async Task<bool> HandleServerPacketAsync(
-        NetworkStream stream,
+        Stream stream,
         WirePacket packet,
         CancellationToken cancellationToken)
     {
@@ -372,6 +472,107 @@ internal sealed class H3mpClientEmulator
             case ServerPacket.ClientDisconnect:
                 Console.WriteLine($"Player {reader.ReadInt()} disconnected.");
                 break;
+            case ServerPacket.AddTNHInstance:
+            {
+                int instance = reader.ReadInt();
+                _ = reader.ReadBool();
+                for (int i = 0; i < 11; i++) _ = reader.ReadInt();
+                _ = reader.ReadString();
+                int playerCount = reader.ReadInt();
+                for (int i = 0; i < playerCount; i++) _ = reader.ReadInt();
+                _ = reader.ReadInt();
+                _ = reader.ReadInt();
+                _tnhInstance = instance;
+                _tnhSessionSeen = true;
+                _tnhSessionSignal.TrySetResult();
+                Console.WriteLine($"Take & Hold instance {instance} created.");
+                break;
+            }
+            case ServerPacket.InitTNHInstances:
+            {
+                int sessionCount = reader.ReadInt();
+                for (int sessionIndex = 0; sessionIndex < sessionCount; sessionIndex++)
+                {
+                    int instance = reader.ReadInt();
+                    _ = reader.ReadBool();
+                    for (int i = 0; i < 11; i++) _ = reader.ReadInt();
+                    _ = reader.ReadString();
+                    int playerCount = reader.ReadInt();
+                    for (int i = 0; i < playerCount; i++) _ = reader.ReadInt();
+                    _ = reader.ReadInt();
+                    _ = reader.ReadInt();
+                    _tnhInstance = instance;
+                    _tnhSessionSeen = true;
+                }
+                Console.WriteLine($"Received {sessionCount} Take & Hold session snapshot(s).");
+                break;
+            }
+            case ServerPacket.SetTNHController:
+            {
+                int instance = reader.ReadInt();
+                int controller = reader.ReadInt();
+                Console.WriteLine($"Take & Hold instance {instance} controller={controller}.");
+                break;
+            }
+            case ServerPacket.AddTNHCurrentlyPlaying:
+            {
+                int playerId = reader.ReadInt();
+                int instance = reader.ReadInt();
+                _tnhMembershipSignal.TrySetResult();
+                Console.WriteLine($"Take & Hold instance {instance}: player {playerId} is active.");
+                break;
+            }
+            case ServerPacket.SetTNHProgression:
+                _ = reader.ReadInt(); _ = reader.ReadInt(); Interlocked.Increment(ref _tnhEventCount); break;
+            case ServerPacket.TNHSetLevel:
+                _ = reader.ReadInt(); _ = reader.ReadInt(); Interlocked.Increment(ref _tnhEventCount); break;
+            case ServerPacket.TNHSetPhaseTake:
+            {
+                _ = reader.ReadInt(); _ = reader.ReadInt();
+                int count = reader.ReadInt();
+                for (int i = 0; i < count; i++) _ = reader.ReadInt();
+                _ = reader.ReadBool();
+                Interlocked.Increment(ref _tnhEventCount);
+                break;
+            }
+            case ServerPacket.TNHHoldPointBeginAnalyzing:
+            {
+                _ = reader.ReadInt();
+                float countdown = reader.ReadFloat();
+                int count = reader.ReadByte();
+                for (int i = 0; i < count; i++)
+                {
+                    _ = reader.ReadFloat(); _ = reader.ReadFloat(); _ = reader.ReadFloat();
+                }
+                Interlocked.Increment(ref _tnhEventCount);
+                Console.WriteLine($"Take & Hold hold analysis countdown={countdown:0.##}.");
+                break;
+            }
+            case ServerPacket.TNHHoldPointRaiseBarriers:
+            {
+                _ = reader.ReadInt();
+                int count = reader.ReadInt();
+                for (int i = 0; i < count * 2; i++) _ = reader.ReadInt();
+                Interlocked.Increment(ref _tnhEventCount);
+                break;
+            }
+            case ServerPacket.TNHPlayerDied:
+                _ = reader.ReadInt(); _ = reader.ReadInt(); Interlocked.Increment(ref _tnhEventCount); break;
+            case ServerPacket.TNHAddTokens:
+                _ = reader.ReadInt(); int amount = reader.ReadInt();
+                Interlocked.Increment(ref _tnhEventCount);
+                Console.WriteLine($"Take & Hold token update: +{amount}.");
+                break;
+            case ServerPacket.TNHSetPhaseComplete:
+                _ = reader.ReadInt(); Interlocked.Increment(ref _tnhEventCount); break;
+            case ServerPacket.ResetTNH:
+            {
+                _ = reader.ReadInt();
+                Interlocked.Increment(ref _tnhEventCount);
+                _tnhResetSignal.TrySetResult();
+                Console.WriteLine("Take & Hold reset received.");
+                break;
+            }
             case ServerPacket.ServerClosed:
                 _serverClosed = true;
                 Console.WriteLine("Server is shutting down.");
@@ -384,7 +585,7 @@ internal sealed class H3mpClientEmulator
         return true;
     }
 
-    private async Task ReadTcpLoopAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private async Task ReadTcpLoopAsync(Stream stream, CancellationToken cancellationToken)
     {
         try
         {
@@ -519,7 +720,7 @@ internal sealed class H3mpClientEmulator
         throw new IOException($"Could not connect to {host}:{port}.", lastError);
     }
 
-    private async Task<byte[]> ReadFrameAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private async Task<byte[]> ReadFrameAsync(Stream stream, CancellationToken cancellationToken)
     {
         byte[] size = new byte[4];
         await ReadExactlyAsync(stream, size, cancellationToken);
@@ -539,7 +740,7 @@ internal sealed class H3mpClientEmulator
     }
 
     private static async Task ReadExactlyAsync(
-        NetworkStream stream,
+        Stream stream,
         Memory<byte> buffer,
         CancellationToken cancellationToken)
     {
@@ -553,7 +754,7 @@ internal sealed class H3mpClientEmulator
     }
 
     private async Task SendTcpAsync(
-        NetworkStream stream,
+        Stream stream,
         byte[] packet,
         CancellationToken cancellationToken)
     {
