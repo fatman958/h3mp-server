@@ -34,6 +34,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.attachableFirearmFire, AttachableFirearmFire);
         Register(ClientPackets.sosigWeaponFire, SosigWeaponFire);
         Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
+        Register(ClientPackets.gatlingGunFire, GatlingGunFire);
         Register(ClientPackets.integratedFirearmFire, IntegratedFirearmFire);
         Register(ClientPackets.breakActionWeaponFire, BreakActionWeaponFire);
         Register(ClientPackets.derringerFire, DerringerFire);
@@ -609,21 +610,34 @@ internal sealed class ClientHandlers
         int trackedId = p.ReadInt();
         ReadFiniteVector3(p, ClientPackets.stingerLauncherFire);
         ReadFiniteVector3(p, ClientPackets.stingerLauncherFire);
-        ReadFiniteQuaternion(p);
+        ReadFiniteQuaternion(p, ClientPackets.stingerLauncherFire);
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in stingerLauncherFire.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.stingerLauncherFire, trackedId, fields);
     }
 
-    private static void ReadFiniteQuaternion(Packet p)
+    private static void GatlingGunFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        ReadFiniteVector3(p, ClientPackets.gatlingGunFire);
+        ReadFiniteQuaternion(p, ClientPackets.gatlingGunFire);
+        ReadFiniteVector3(p, ClientPackets.gatlingGunFire);
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in gatlingGunFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.gatlingGunFire, trackedId, fields);
+    }
+
+    private static void ReadFiniteQuaternion(Packet p, ClientPackets packet)
     {
         float x = p.ReadFloat();
         float y = p.ReadFloat();
         float z = p.ReadFloat();
         float w = p.ReadFloat();
         if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z) || !float.IsFinite(w))
-            throw new ProtocolException("non-finite quaternion in stingerLauncherFire.");
+            throw new ProtocolException($"non-finite quaternion in {packet}.");
     }
 
     private static void AddInstance(GameServer s, ClientConnection c, Packet p)

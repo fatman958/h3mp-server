@@ -1337,6 +1337,30 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "LAPD 2019 fire with non-finite vectors is rejected");
 
+        var gatlingFirePacket = new W(ClientPackets.gatlingGunFire).I(trackedId)
+            .V(1, 2, 3).Q(0, 0, 0, 1).V(4, 5, 6).Framed();
+        await A.SendTcp(gatlingFirePacket);
+        var gatlingFire = await B.ExpectTcp(ServerPackets.gatlingGunFire);
+        Check(gatlingFire.I() == trackedId && gatlingFire.F() == 1 &&
+              gatlingFire.F() == 2 && gatlingFire.F() == 3 &&
+              gatlingFire.F() == 0 && gatlingFire.F() == 0 &&
+              gatlingFire.F() == 0 && gatlingFire.F() == 1 &&
+              gatlingFire.F() == 4 && gatlingFire.F() == 5 &&
+              gatlingFire.F() == 6 && gatlingFire.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "Gatling gun fire preserves projectile transforms without owner echo");
+        await B.SendTcp(gatlingFirePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof Gatling gun fire");
+        await A.SendTcp(new W(ClientPackets.gatlingGunFire).I(trackedId)
+            .V(1, 2, 3).Q(0, float.NaN, 0, 1).V(4, 5, 6).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "Gatling gun fire with non-finite rotation data is rejected");
+        await A.SendTcp(new W(ClientPackets.gatlingGunFire).I(trackedId)
+            .V(1, 2, 3).Q(0, 0, 0, 1).V(4, 5, 6).By(1).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "malformed Gatling gun fire is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
