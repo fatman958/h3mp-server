@@ -1213,6 +1213,14 @@ try
               (await A.Drain(A.Tcp, 100)).Count == 0,
               "server refuses new tracked objects after its configured cache limit");
 
+        const int batteryTrackedId = 100;
+        await OnLoop(server, () =>
+        {
+            server.Objects.Update(
+                batteryTrackedId, A.Id, "Arena", 7, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
+
         var cached = await OnLoop(server, () => server.Objects.Get(trackedId));
         bool replayClearsLocalIndex = false;
         if (cached is not null)
@@ -1568,6 +1576,57 @@ try
             .I(trackedId).By(1).Framed());
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "malformed LAPD 2019 battery extraction is rejected");
+
+        var loadBatteryPacket = new W(ClientPackets.LAPD2019LoadBattery)
+            .I(trackedId).I(batteryTrackedId).Framed();
+        await OnLoop(server, () =>
+        {
+            server.Objects.Update(
+                batteryTrackedId, B.Id, "Arena", 7, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
+        await A.SendTcp(loadBatteryPacket);
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "a client cannot load a battery controlled by another player");
+        await OnLoop(server, () =>
+        {
+            server.Objects.Update(
+                batteryTrackedId, A.Id, "Arena", 7, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
+        await OnLoop(server, () =>
+        {
+            server.Objects.Update(
+                batteryTrackedId, A.Id, "OtherScene", 7, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
+        await A.SendTcp(loadBatteryPacket);
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "LAPD 2019 battery loading rejects a battery from another room");
+        await OnLoop(server, () =>
+        {
+            server.Objects.Update(
+                batteryTrackedId, A.Id, "Arena", 7, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
+        await A.SendTcp(new W(ClientPackets.LAPD2019LoadBattery)
+            .I(trackedId).I(-1).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "LAPD 2019 battery loading rejects an untracked battery");
+        await A.SendTcp(loadBatteryPacket);
+        var loadBattery = await B.ExpectTcp(ServerPackets.LAPD2019LoadBattery);
+        Check(loadBattery.I() == trackedId && loadBattery.I() == batteryTrackedId &&
+              loadBattery.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "LAPD 2019 battery loading validates both owners and relays without echo");
+        await B.SendTcp(new W(ClientPackets.LAPD2019LoadBattery)
+            .I(trackedId).I(batteryTrackedId).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed LAPD 2019 battery loads are rejected");
+        await OnLoop(server, () =>
+        {
+            server.Objects.Remove(batteryTrackedId);
+            return true;
+        });
 
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();

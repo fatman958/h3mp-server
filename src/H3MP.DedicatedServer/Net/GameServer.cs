@@ -1030,6 +1030,25 @@ public sealed class GameServer
         _trackedRoomRouted[(int)packet] = count + 1;
     }
 
+    internal void RelayTrackedRoomPacketForObjects(
+        ClientConnection from,
+        ClientPackets packet,
+        int trackedId,
+        int relatedTrackedId,
+        ReadOnlySpan<byte> fields)
+    {
+        if (from.Player is not { } player) return;
+        var relatedEntry = Objects.Get(relatedTrackedId);
+        if (relatedEntry == null || relatedEntry.Controller != player.Id ||
+            relatedEntry.Scene != player.Scene || relatedEntry.Instance != player.Instance)
+        {
+            Log.Debug($"Ignoring {packet} from client {from.Id} for unavailable, out-of-room, or non-owned related object {relatedTrackedId}.");
+            return;
+        }
+
+        RelayTrackedRoomPacket(from, packet, trackedId, fields);
+    }
+
     internal void RequestObjectSync(ClientConnection destination)
     {
         if (destination.Player == null) return;

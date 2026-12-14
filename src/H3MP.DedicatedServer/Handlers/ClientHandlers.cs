@@ -29,6 +29,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.playerDamage, PlayerDamage);
         Register(ClientPackets.breakableGlassDamage, BreakableGlassDamage);
         Register(ClientPackets.roundSplode, RoundSplode);
+        Register(ClientPackets.LAPD2019LoadBattery, LAPD2019LoadBattery);
         Register(ClientPackets.LAPD2019ExtractBattery, LAPD2019ExtractBattery);
         Register(ClientPackets.weaponFire, WeaponFire);
         Register(ClientPackets.remoteGunChamber, RemoteGunChamber);
@@ -441,6 +442,18 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in LAPD2019ExtractBattery.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.LAPD2019ExtractBattery, trackedId, fields);
+    }
+
+    private static void LAPD2019LoadBattery(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        int batteryTrackedId = p.ReadInt();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in LAPD2019LoadBattery.");
+
+        s.RelayTrackedRoomPacketForObjects(
+            c, ClientPackets.LAPD2019LoadBattery, trackedId, batteryTrackedId, fields);
     }
 
     private static void WeaponFire(GameServer s, ClientConnection c, Packet p)
