@@ -1643,6 +1643,32 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "malformed Sosig vaporization is rejected");
 
+        var autoMeaterStatePacket = new W(ClientPackets.autoMeaterSetState)
+            .I(trackedId).By(2).Framed();
+        await A.SendTcp(autoMeaterStatePacket);
+        var autoMeaterState = await B.ExpectTcp(ServerPackets.autoMeaterSetState);
+        Check(autoMeaterState.I() == trackedId && autoMeaterState.By() == 2 &&
+              autoMeaterState.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "AutoMeater state changes relay without owner echo");
+        await B.SendTcp(autoMeaterStatePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof AutoMeater state changes");
+        await B.SendTcp(new W(ClientPackets.autoMeaterSetState)
+            .I(trackedId).By(2).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed AutoMeater state changes are rejected");
+
+        var autoMeaterBladesPacket = new W(ClientPackets.autoMeaterSetBladesActive)
+            .I(trackedId).B(true).Framed();
+        await A.SendTcp(autoMeaterBladesPacket);
+        var autoMeaterBlades = await B.ExpectTcp(ServerPackets.autoMeaterSetBladesActive);
+        Check(autoMeaterBlades.I() == trackedId && autoMeaterBlades.B() &&
+              autoMeaterBlades.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "AutoMeater blade activation relays without owner echo");
+        await B.SendTcp(autoMeaterBladesPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof AutoMeater blade activation");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
