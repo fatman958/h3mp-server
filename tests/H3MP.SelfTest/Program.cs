@@ -1359,6 +1359,34 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "a non-controller cannot spoof lever-action shots");
 
+        var grapplePacket = new W(ClientPackets.grappleGunFire).I(trackedId)
+            .Sh(25).Sh(26).By(1).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(grapplePacket);
+        var grapple = await B.ExpectTcp(ServerPackets.grappleGunFire);
+        Check(grapple.I() == trackedId && grapple.Sh() == 25 && grapple.Sh() == 26 &&
+              grapple.By() == 1 && grapple.By() == 1 &&
+              grapple.F() == 1 && grapple.F() == 2 && grapple.F() == 3 &&
+              grapple.F() == 4 && grapple.F() == 5 && grapple.F() == 6 &&
+              grapple.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "grapple-gun shots are relayed without echoing to their owner");
+        await B.SendTcp(grapplePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof grapple-gun shots");
+
+        var stingerPacket = new W(ClientPackets.stingerLauncherFire).I(trackedId)
+            .V(7, 8, 9).V(1, 2, 3).Q(0, 0, 0, 1).Framed();
+        await A.SendTcp(stingerPacket);
+        var stinger = await B.ExpectTcp(ServerPackets.stingerLauncherFire);
+        Check(stinger.I() == trackedId && stinger.F() == 7 && stinger.F() == 8 &&
+              stinger.F() == 9 && stinger.F() == 1 && stinger.F() == 2 &&
+              stinger.F() == 3 && stinger.F() == 0 && stinger.F() == 0 &&
+              stinger.F() == 0 && stinger.F() == 1 && stinger.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "stinger launches preserve target, muzzle, and rotation data without sender echo");
+        await B.SendTcp(stingerPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof stinger launches");
+
         A.SendUdpBatched(new W(ClientPackets.trackedObjects).Raw(new byte[] { 1 }).I(trackedId)
             .Raw(new byte[] { 0xAA }).Framed());
         var trackedUpdate = await TestClient.Next(B.Udp, 500);
@@ -1397,6 +1425,8 @@ try
               !passthroughCounts.ContainsKey((int)ClientPackets.revolvingShotgunFire) &&
               !passthroughCounts.ContainsKey((int)ClientPackets.singleActionRevolverFire) &&
               !passthroughCounts.ContainsKey((int)ClientPackets.leverActionFirearmFire) &&
+              !passthroughCounts.ContainsKey((int)ClientPackets.grappleGunFire) &&
+              !passthroughCounts.ContainsKey((int)ClientPackets.stingerLauncherFire) &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.sosigPickupItem) == 1 &&
               passthroughCounts.GetValueOrDefault((int)ClientPackets.trackedObjects) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.weaponFire) == 1 &&
@@ -1407,7 +1437,9 @@ try
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.revolverFire) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.revolvingShotgunFire) == 1 &&
               trackedRoomCounts.GetValueOrDefault((int)ClientPackets.singleActionRevolverFire) == 1 &&
-              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.leverActionFirearmFire) == 1,
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.leverActionFirearmFire) == 1 &&
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.grappleGunFire) == 1 &&
+              trackedRoomCounts.GetValueOrDefault((int)ClientPackets.stingerLauncherFire) == 1,
               "explicit tracked-weapon routes are ownership-validated and not counted as experimental passthrough");
 
         var laserState = new byte[LaserState.Offset + LaserState.Size];

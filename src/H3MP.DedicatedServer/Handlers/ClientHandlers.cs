@@ -37,6 +37,8 @@ internal sealed class ClientHandlers
         Register(ClientPackets.revolvingShotgunFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.revolvingShotgunFire));
         Register(ClientPackets.singleActionRevolverFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.singleActionRevolverFire));
         Register(ClientPackets.leverActionFirearmFire, LeverActionFirearmFire);
+        Register(ClientPackets.grappleGunFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.grappleGunFire));
+        Register(ClientPackets.stingerLauncherFire, StingerLauncherFire);
         foreach (var packet in new[]
         {
             ClientPackets.sosigLinkDamage,
@@ -526,6 +528,29 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in leverActionFirearmFire.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.leverActionFirearmFire, trackedId, fields);
+    }
+
+    private static void StingerLauncherFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        ReadFiniteVector3(p);
+        ReadFiniteVector3(p);
+        ReadFiniteQuaternion(p);
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in stingerLauncherFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.stingerLauncherFire, trackedId, fields);
+    }
+
+    private static void ReadFiniteQuaternion(Packet p)
+    {
+        float x = p.ReadFloat();
+        float y = p.ReadFloat();
+        float z = p.ReadFloat();
+        float w = p.ReadFloat();
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z) || !float.IsFinite(w))
+            throw new ProtocolException("non-finite quaternion in stingerLauncherFire.");
     }
 
     private static void AddInstance(GameServer s, ClientConnection c, Packet p)
