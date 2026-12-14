@@ -1447,6 +1447,22 @@ try
                   $"malformed {name} round additions are rejected");
         }
 
+        var speedloaderPacket = new W(ClientPackets.speedloaderChamberLoad)
+            .I(trackedId).Sh(9).By(4).Framed();
+        await A.SendTcp(speedloaderPacket);
+        var speedloader = await B.ExpectTcp(ServerPackets.speedloaderChamberLoad);
+        Check(speedloader.I() == trackedId && speedloader.Sh() == 9 &&
+              speedloader.By() == 4 && speedloader.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "speedloader chamber loads preserve round and chamber without owner echo");
+        await B.SendTcp(speedloaderPacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof speedloader chamber loads");
+        await B.SendTcp(new W(ClientPackets.speedloaderChamberLoad)
+            .I(trackedId).Sh(9).By(4).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed speedloader chamber loads are rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

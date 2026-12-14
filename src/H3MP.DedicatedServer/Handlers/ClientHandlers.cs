@@ -30,7 +30,12 @@ internal sealed class ClientHandlers
         Register(ClientPackets.breakableGlassDamage, BreakableGlassDamage);
         Register(ClientPackets.weaponFire, WeaponFire);
         Register(ClientPackets.remoteGunChamber, RemoteGunChamber);
-        Register(ClientPackets.chamberRound, ChamberRound);
+        Register(
+            ClientPackets.chamberRound,
+            (s, c, p) => TrackedChamberLoad(s, c, p, ClientPackets.chamberRound));
+        Register(
+            ClientPackets.speedloaderChamberLoad,
+            (s, c, p) => TrackedChamberLoad(s, c, p, ClientPackets.speedloaderChamberLoad));
         Register(
             ClientPackets.magazineAddRound,
             (s, c, p) => TrackedRoundAddition(s, c, p, ClientPackets.magazineAddRound));
@@ -458,16 +463,16 @@ internal sealed class ClientHandlers
         s.RelayTrackedRoomPacket(c, ClientPackets.remoteGunChamber, trackedId, fields);
     }
 
-    private static void ChamberRound(GameServer s, ClientConnection c, Packet p)
+    private static void TrackedChamberLoad(GameServer s, ClientConnection c, Packet p, ClientPackets packet)
     {
         byte[] fields = p.PeekRemaining().ToArray();
         int trackedId = p.ReadInt();
         _ = p.ReadShort();
         _ = p.ReadByte();
         if (p.UnreadLength != 0)
-            throw new ProtocolException("trailing bytes in chamberRound.");
+            throw new ProtocolException($"trailing bytes in {packet}.");
 
-        s.RelayTrackedRoomPacket(c, ClientPackets.chamberRound, trackedId, fields);
+        s.RelayTrackedRoomPacket(c, packet, trackedId, fields);
     }
 
     private static void TrackedRoundAddition(GameServer s, ClientConnection c, Packet p, ClientPackets packet)
