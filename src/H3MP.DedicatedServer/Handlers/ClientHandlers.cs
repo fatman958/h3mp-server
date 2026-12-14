@@ -31,6 +31,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.weaponFire, WeaponFire);
         Register(ClientPackets.remoteGunChamber, RemoteGunChamber);
         Register(ClientPackets.chamberRound, ChamberRound);
+        Register(ClientPackets.attachableFirearmFire, AttachableFirearmFire);
         Register(ClientPackets.integratedFirearmFire, IntegratedFirearmFire);
         Register(ClientPackets.breakActionWeaponFire, BreakActionWeaponFire);
         Register(ClientPackets.derringerFire, DerringerFire);
@@ -447,6 +448,25 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in chamberRound.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.chamberRound, trackedId, fields);
+    }
+
+    private static void AttachableFirearmFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadShort();
+        _ = p.ReadShort();
+        _ = p.ReadBool();
+        int positions = p.ReadByte();
+        for (int i = 0; i < positions; i++)
+        {
+            ReadFiniteVector3(p);
+            ReadFiniteVector3(p);
+        }
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in attachableFirearmFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.attachableFirearmFire, trackedId, fields);
     }
 
     private static void IntegratedFirearmFire(GameServer s, ClientConnection c, Packet p)

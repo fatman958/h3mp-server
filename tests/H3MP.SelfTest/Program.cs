@@ -1273,6 +1273,29 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "malformed chamber-round updates are rejected");
 
+        var attachableFirePacket = new W(ClientPackets.attachableFirearmFire).I(trackedId)
+            .Sh(1).Sh(2).B(true).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(attachableFirePacket);
+        var attachableFire = await B.ExpectTcp(ServerPackets.attachableFirearmFire);
+        Check(attachableFire.I() == trackedId && attachableFire.Sh() == 1 &&
+              attachableFire.Sh() == 2 && attachableFire.B() && attachableFire.By() == 1 &&
+              attachableFire.F() == 1 && attachableFire.F() == 2 &&
+              attachableFire.F() == 3 && attachableFire.F() == 4 &&
+              attachableFire.F() == 5 && attachableFire.F() == 6 &&
+              attachableFire.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "attachable-firearm shots preserve round, interface, and projectile data without owner echo");
+        await B.SendTcp(attachableFirePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof attachable-firearm shots");
+        await A.SendTcp(new W(ClientPackets.attachableFirearmFire).I(trackedId)
+            .Sh(1).Sh(2).B(true).By(1).V(float.NaN, 2, 3).V(4, 5, 6).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "attachable-firearm shots with non-finite vectors are rejected");
+        await A.SendTcp(new W(ClientPackets.attachableFirearmFire).I(trackedId)
+            .Sh(1).Sh(2).B(true).By(0).By(1).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "malformed attachable-firearm shots are rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
