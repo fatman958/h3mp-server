@@ -36,6 +36,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.revolverFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.revolverFire));
         Register(ClientPackets.revolvingShotgunFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.revolvingShotgunFire));
         Register(ClientPackets.singleActionRevolverFire, (s, c, p) => RotaryWeaponFire(s, c, p, ClientPackets.singleActionRevolverFire));
+        Register(ClientPackets.leverActionFirearmFire, LeverActionFirearmFire);
         foreach (var packet in new[]
         {
             ClientPackets.sosigLinkDamage,
@@ -506,6 +507,25 @@ internal sealed class ClientHandlers
             throw new ProtocolException($"trailing bytes in {packet}.");
 
         s.RelayTrackedRoomPacket(c, packet, trackedId, fields);
+    }
+
+    private static void LeverActionFirearmFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadShort();
+        _ = p.ReadShort();
+        _ = p.ReadBool();
+        int positions = p.ReadByte();
+        for (int i = 0; i < positions; i++)
+        {
+            ReadFiniteVector3(p);
+            ReadFiniteVector3(p);
+        }
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in leverActionFirearmFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.leverActionFirearmFire, trackedId, fields);
     }
 
     private static void AddInstance(GameServer s, ClientConnection c, Packet p)
