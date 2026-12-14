@@ -21,6 +21,8 @@ public sealed class ServerConfig
     /// <summary>0: All, 1: Friendly only (same IFF), 2: None</summary>
     public int RadarMode { get; set; } = 0;
     public bool RadarColor { get; set; } = true;
+    /// <summary>Per scene and instance max-health configuration sent in the welcome packet.</summary>
+    public Dictionary<string, Dictionary<int, MaxHealthSetting>> MaxHealthByInstanceByScene { get; set; } = new();
 
     /// <summary>
     /// Address to listen on. "0.0.0.0" = IPv4 only (default, same as before). "::" = dual-stack:
@@ -72,6 +74,10 @@ public sealed class ServerConfig
     public bool UdpEncryptionRequired { get; set; } = true;
     /// <summary>Require authenticated, encrypted TCP from clients advertising H3MP-SECURE-1.</summary>
     public bool TcpEncryptionRequired { get; set; } = true;
+    /// <summary>PKCS#12 certificate used to authenticate and encrypt game TCP before the H3MP handshake.</summary>
+    public string? GameTlsCertificatePath { get; set; }
+    /// <summary>Password for GameTlsCertificatePath. Keep secret and restrict config/environment access.</summary>
+    public string? GameTlsCertificatePassword { get; set; }
     /// <summary>Reject exact repeated UDP payloads seen within this many seconds; 0 disables replay screening.</summary>
     public int UdpReplayWindowSeconds { get; set; }
     /// <summary>Use TLS when connecting to the H3MP index server.</summary>
@@ -108,6 +114,7 @@ public sealed class ServerConfig
     public void Normalize()
     {
         if (string.IsNullOrWhiteSpace(ServerName)) ServerName = "Default Server Name";
+        MaxHealthByInstanceByScene ??= new Dictionary<string, Dictionary<int, MaxHealthSetting>>();
         if (string.IsNullOrWhiteSpace(MinimumLogLevel)) MinimumLogLevel = "Trace";
         LogRetentionDays = Math.Max(0, LogRetentionDays);
         LogMaxFiles = Math.Max(0, LogMaxFiles);
@@ -123,6 +130,7 @@ public sealed class ServerConfig
         MaxPacketsPerSecond = Math.Max(0, MaxPacketsPerSecond);
         if (string.IsNullOrWhiteSpace(ListenAddress)) ListenAddress = "0.0.0.0";
         if (string.IsNullOrWhiteSpace(IndexServerAddress)) IndexServerAddress = "h3mp.tommysoucy.vip";
+        if (string.IsNullOrWhiteSpace(GameTlsCertificatePath)) GameTlsCertificatePath = null;
         IndexServerPort = Math.Clamp(IndexServerPort, 1, 65535);
         MetricsPort = Math.Clamp(MetricsPort, 0, 65535);
         if (string.IsNullOrWhiteSpace(MetricsListenAddress)) MetricsListenAddress = "127.0.0.1";
@@ -130,4 +138,10 @@ public sealed class ServerConfig
         MaxTrackedObjects = Math.Clamp(MaxTrackedObjects, 1, 1_000_000);
         MaxObjectCacheBytes = Math.Clamp(MaxObjectCacheBytes, 1024 * 1024, 1024L * 1024 * 1024);
     }
+}
+
+public sealed class MaxHealthSetting
+{
+    public int Index { get; set; } = -1;
+    public float Original { get; set; } = -1f;
 }

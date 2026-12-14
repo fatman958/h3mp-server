@@ -32,9 +32,25 @@ internal static class ServerSend
             .Write(s.Config.ColorByIFF)
             .Write(s.Config.NameplateMode)
             .Write(s.Config.RadarMode)
-            .Write(s.Config.RadarColor)
-            .Write(0)    // max-health entries (scene -> instance -> value); none yet
-            .Write(0)    // registered custom packet IDs (mod API); none advertised
+            .Write(s.Config.RadarColor);
+        var maxHealthScenes = s.Config.MaxHealthByInstanceByScene
+            .Select(scene => new
+            {
+                Scene = scene.Key,
+                Instances = scene.Value
+                    .Where(instance => instance.Value != null && float.IsFinite(instance.Value.Original))
+                    .ToArray()
+            })
+            .Where(scene => scene.Instances.Length > 0)
+            .ToArray();
+        p.Write(maxHealthScenes.Length);
+        foreach (var scene in maxHealthScenes)
+        {
+            p.Write(scene.Scene).Write(scene.Instances.Length);
+            foreach (var instance in scene.Instances)
+                p.Write(instance.Key).Write(instance.Value!.Original).Write(instance.Value.Index);
+        }
+        p.Write(0)    // registered custom packet IDs (mod API); none advertised
             .Write(0);   // spectator hosts; none
         if (!string.IsNullOrEmpty(s.Config.JoinPassword) && s.Config.JoinChallengeEnabled)
         {

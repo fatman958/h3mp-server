@@ -664,6 +664,53 @@ try
     }
 
     // ------------------------------------------------------------------------------------------
+    Section("Max-health configuration");
+    {
+        string maxHealthConfigPath = Path.Combine(tlsDirectory!, "max-health.json");
+        await File.WriteAllTextAsync(maxHealthConfigPath,
+            """
+            {
+              "Port": 0,
+              "TcpEncryptionRequired": false,
+              "UdpEncryptionRequired": false,
+              "MaxConnectionsPerIp": 0,
+              "MaxConnectsPerIpPerMinute": 0,
+              "BanFile": null,
+              "MaxHealthByInstanceByScene": {
+                "Sandbox": {
+                  "7": { "Index": 3, "Original": 500.0 }
+                }
+              }
+            }
+            """);
+        var maxHealthConfig = ServerConfig.Load(maxHealthConfigPath);
+        var maxHealthServer = new GameServer(maxHealthConfig, new Logger { Min = LogLevel.Error });
+        maxHealthServer.Start();
+        var maxHealthClient = await TestClient.ConnectAsync(maxHealthServer.Port);
+        var maxHealthWelcome = await maxHealthClient.ExpectTcp(ServerPackets.welcome);
+        var r = maxHealthWelcome;
+        r.S(); r.I(); r.By();
+        r.B(); r.I(); r.I(); r.B();
+        int maxHealthCount = r.I();
+        bool sandboxMaxHealth = false;
+        for (int i = 0; i < maxHealthCount; i++)
+        {
+            string scene = r.S();
+            int instanceCount = r.I();
+            for (int j = 0; j < instanceCount; j++)
+            {
+                int instance = r.I();
+                float original = r.F();
+                int index = r.I();
+                sandboxMaxHealth |= scene == "Sandbox" && instance == 7 &&
+                    original == 500f && index == 3;
+            }
+        }
+        Check(sandboxMaxHealth, "welcome includes configured per-scene/per-instance max health");
+        maxHealthClient.Dispose();
+        await maxHealthServer.StopAsync();
+    }
+
     Section("Handshake: first player");
     var (A, aGot) = await Join(port, "alice", "Sandbox", 0, iff: 1, color: 3, onWelcome: w =>
     {
