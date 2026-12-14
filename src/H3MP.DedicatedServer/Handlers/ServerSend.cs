@@ -50,8 +50,10 @@ internal static class ServerSend
             foreach (var instance in scene.Instances)
                 p.Write(instance.Key).Write(instance.Value!.Original).Write(instance.Value.Index);
         }
-        p.Write(0)    // registered custom packet IDs (mod API); none advertised
-            .Write(0);   // spectator hosts; none
+        p.Write(0);    // registered custom packet IDs (mod API); none advertised
+        p.Write(s.SpectatorHosts.Count);
+        foreach (int host in s.SpectatorHosts)
+            p.Write(host);
         if (!string.IsNullOrEmpty(s.Config.JoinPassword) && s.Config.JoinChallengeEnabled)
         {
             if (to.JoinChallenge == null)
@@ -138,6 +140,34 @@ internal static class ServerSend
 
     private static void TNHToAll(GameServer s, Packet packet)
         => ToAll(s, packet);
+
+    public static void SpectatorHost(GameServer s, int clientId, bool enabled)
+        => TNHToAll(s, Packet.Create(ServerPackets.spectatorHost).Write(clientId).Write(enabled));
+
+    public static void SpectatorHostAssignment(GameServer s, int host, int controller, bool reassignment)
+    {
+        var packet = Packet.Create(ServerPackets.spectatorHostAssignment)
+            .Write(host).Write(controller).Write(reassignment);
+        if (host >= 0) s.GetConnection(host)?.SendTcp(packet.ToFramed());
+        s.GetConnection(controller)?.SendTcp(packet.ToFramed());
+    }
+
+    public static void SpectatorHostOrderTNHHost(GameServer s, int host, bool onDeathSpectate)
+        => s.GetConnection(host)?.SendTcp(Packet.Create(ServerPackets.spectatorHostOrderTNHHost)
+            .Write(onDeathSpectate).ToFramed());
+
+    public static void TNHSpectatorHostReady(GameServer s, int controller, int instance)
+        => s.GetConnection(controller)?.SendTcp(Packet.Create(ServerPackets.TNHSpectatorHostReady)
+            .Write(instance).ToFramed());
+
+    public static void SpectatorHostStartTNH(GameServer s, int host)
+        => s.GetConnection(host)?.SendTcp(Packet.Create(ServerPackets.spectatorHostStartTNH).ToFramed());
+
+    public static void UnassignSpectatorHost(GameServer s, int host)
+        => s.GetConnection(host)?.SendTcp(Packet.Create(ServerPackets.unassignSpectatorHost).ToFramed());
+
+    public static void GiveUpSpectatorHost(GameServer s, int controller)
+        => s.GetConnection(controller)?.SendTcp(Packet.Create(ServerPackets.giveUpSpectatorHost).ToFramed());
 
     public static void AddInstance(GameServer s, int instance)
         => TNHToAll(s, Packet.Create(ServerPackets.addInstance).Write(instance));

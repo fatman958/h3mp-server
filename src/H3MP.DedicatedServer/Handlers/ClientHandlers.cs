@@ -101,6 +101,13 @@ internal sealed class ClientHandlers
         Register(ClientPackets.requestTNHInit, RequestTNHInitialization);
         Register(ClientPackets.TNHInit, TNHInitializer);
         Register(ClientPackets.TNHHostStartHold, TNHHostStartHold);
+        Register(ClientPackets.spectatorHost, SpectatorHost);
+        Register(ClientPackets.requestSpectatorHost, RequestSpectatorHost);
+        Register(ClientPackets.unassignSpectatorHost, UnassignSpectatorHost);
+        Register(ClientPackets.spectatorHostOrderTNHHost, SpectatorHostOrderTNHHost);
+        Register(ClientPackets.TNHSpectatorHostReady, TNHSpectatorHostReady);
+        Register(ClientPackets.spectatorHostStartTNH, SpectatorHostStartTNH);
+        Register(ClientPackets.reassignSpectatorHost, ReassignSpectatorHost);
     }
 
     private void Register(ClientPackets id, Action<GameServer, ClientConnection, Packet> h)
@@ -809,6 +816,77 @@ internal sealed class ClientHandlers
         session.HoldOngoing = true;
         session.HoldState = 0;
         ServerSend.TNHHostStartHold(s, instance);
+    }
+
+    private static void SpectatorHost(GameServer s, ClientConnection c, Packet p)
+    {
+        bool enabled = p.ReadBool();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in spectatorHost.");
+        s.SetSpectatorHost(c.Id, enabled);
+        ServerSend.SpectatorHost(s, c.Id, enabled);
+    }
+
+    private static void RequestSpectatorHost(GameServer s, ClientConnection c, Packet p)
+    {
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in requestSpectatorHost.");
+        int host = s.RequestSpectatorHost(c.Id);
+        ServerSend.SpectatorHostAssignment(s, host, c.Id, reassignment: false);
+    }
+
+    private static void UnassignSpectatorHost(GameServer s, ClientConnection c, Packet p)
+    {
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in unassignSpectatorHost.");
+        s.UnassignSpectatorHost(c.Id);
+    }
+
+    private static void SpectatorHostOrderTNHHost(GameServer s, ClientConnection c, Packet p)
+    {
+        bool onDeathSpectate = p.ReadBool();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in spectatorHostOrderTNHHost.");
+        if (!s.TryGetSpectatorControllerHost(c.Id, out int host))
+        {
+            ServerSend.GiveUpSpectatorHost(s, c.Id);
+            return;
+        }
+        ServerSend.SpectatorHostOrderTNHHost(s, host, onDeathSpectate);
+    }
+
+    private static void TNHSpectatorHostReady(GameServer s, ClientConnection c, Packet p)
+    {
+        int instance = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in TNHSpectatorHostReady.");
+        if (!s.TryGetSpectatorHostController(c.Id, out int controller))
+            throw new ProtocolException($"client {c.Id} is not an assigned spectator host.");
+        ServerSend.TNHSpectatorHostReady(s, controller, instance);
+    }
+
+    private static void SpectatorHostStartTNH(GameServer s, ClientConnection c, Packet p)
+    {
+        int host = p.ReadInt();
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in spectatorHostStartTNH.");
+        if (!s.TryGetSpectatorHostController(host, out int controller) || controller != c.Id)
+            throw new ProtocolException($"client {c.Id} is not controller for spectator host {host}.");
+        ServerSend.SpectatorHostStartTNH(s, host);
+    }
+
+    private static void ReassignSpectatorHost(GameServer s, ClientConnection c, Packet p)
+    {
+        int count = p.ReadInt();
+        if (count < 0 || count > s.Config.MaxClientCount)
+            throw new ProtocolException($"invalid spectator reassignment debounce count {count}.");
+        var debounce = new HashSet<int>();
+        for (int i = 0; i < count; i++)
+        {
+            int id = p.ReadInt();
+            if (id < 0) throw new ProtocolException($"invalid spectator debounce ID {id}.");
+            debounce.Add(id);
+        }
+        if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in reassignSpectatorHost.");
+        int host = s.ReassignSpectatorHost(c.Id, debounce);
+        if (host < 0)
+            ServerSend.GiveUpSpectatorHost(s, c.Id);
+        else
+            ServerSend.SpectatorHostAssignment(s, host, c.Id, reassignment: true);
     }
 
     /// <summary>

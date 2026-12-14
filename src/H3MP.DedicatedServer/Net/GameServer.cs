@@ -31,6 +31,7 @@ public sealed class GameServer
     public Rooms Rooms { get; } = new();
     public ObjectRegistry Objects { get; } = new();
     public IReadOnlyDictionary<int, TNHSession> TNHSessions => _tnhSessions;
+    public IReadOnlyCollection<int> SpectatorHosts => _spectatorHosts;
     public BanList Bans { get; }
     /// <summary>The port actually bound (differs from Config.Port when that is 0).</summary>
     public int Port { get; private set; }
@@ -43,6 +44,10 @@ public sealed class GameServer
     private int _nextTnhInstance = 1;
     private readonly HashSet<int> _standaloneInstances = new();
     private int _nextStandaloneInstance = 1;
+    private readonly HashSet<int> _spectatorHosts = new();
+    private readonly HashSet<int> _availableSpectatorHosts = new();
+    private readonly Dictionary<int, int> _spectatorHostByController = new();
+    private readonly Dictionary<int, int> _spectatorHostControllers = new();
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<int, long> _passthrough = new();
     private readonly Dictionary<int, long> _controllerRouted = new();
@@ -1532,6 +1537,7 @@ public sealed class GameServer
         Rooms.Remove(p.Scene, p.Instance, p.Id);
         ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
         RemoveFromTNHSessions(p.Id);
+        RemoveSpectatorHost(p.Id);
         BumpInstance(p.Instance, -1);
         Log.Info($"Player {p.Id} \"{Logger.Clean(p.Username)}\" left ({reason}). {PlayerCount} online.");
         ServerSend.ClientDisconnect(this, p.Id);
@@ -1573,6 +1579,87 @@ public sealed class GameServer
 
     internal bool TryGetTNHSession(int instance, out TNHSession session)
         => _tnhSessions.TryGetValue(instance, out session!);
+
+    internal void SetSpectatorHost(int clientId, bool enabled)
+    {
+        if (enabled)
+        {
+            _spectatorHosts.Add(clientId);
+            if (!_spectatorHostControllers.ContainsKey(clientId))
+                _availableSpectatorHosts.Add(clientId);
+        }
+        else
+        {
+            RemoveSpectatorHost(clientId);
+        }
+    }
+
+    internal int RequestSpectatorHost(int controllerId)
+    {
+        int host = _availableSpectatorHosts.OrderBy(id => id).FirstOrDefault(-1);
+        if (host < 0) return -1;
+        _availableSpectatorHosts.Remove(host);
+        _spectatorHostByController[controllerId] = host;
+        _spectatorHostControllers[host] = controllerId;
+        return host;
+    }
+
+    internal bool TryGetSpectatorHostController(int host, out int controller)
+        => _spectatorHostControllers.TryGetValue(host, out controller);
+
+    internal bool TryGetSpectatorControllerHost(int controller, out int host)
+        => _spectatorHostByController.TryGetValue(controller, out host);
+
+    internal bool UnassignSpectatorHost(int controllerId)
+    {
+        if (!_spectatorHostByController.TryGetValue(controllerId, out int host))
+            return false;
+        _spectatorHostByController.Remove(controllerId);
+        _spectatorHostControllers.Remove(host);
+        if (_spectatorHosts.Contains(host))
+            _availableSpectatorHosts.Add(host);
+        ServerSend.UnassignSpectatorHost(this, host);
+        return true;
+    }
+
+    internal int ReassignSpectatorHost(int controllerId, IReadOnlyCollection<int> debounce)
+    {
+        if (_spectatorHostByController.TryGetValue(controllerId, out int oldHost))
+        {
+            _spectatorHostByController.Remove(controllerId);
+            _spectatorHostControllers.Remove(oldHost);
+            if (_spectatorHosts.Contains(oldHost) && !debounce.Contains(oldHost))
+                _availableSpectatorHosts.Add(oldHost);
+        }
+        int host = _availableSpectatorHosts
+            .Where(id => !debounce.Contains(id))
+            .OrderBy(id => id)
+            .FirstOrDefault(-1);
+        if (host < 0) return -1;
+        _availableSpectatorHosts.Remove(host);
+        _spectatorHostByController[controllerId] = host;
+        _spectatorHostControllers[host] = controllerId;
+        return host;
+    }
+
+    private void RemoveSpectatorHost(int clientId)
+    {
+        _spectatorHosts.Remove(clientId);
+        _availableSpectatorHosts.Remove(clientId);
+        if (_spectatorHostControllers.TryGetValue(clientId, out int controller))
+        {
+            _spectatorHostControllers.Remove(clientId);
+            _spectatorHostByController.Remove(controller);
+            ServerSend.GiveUpSpectatorHost(this, controller);
+        }
+        if (_spectatorHostByController.TryGetValue(clientId, out int host))
+        {
+            _spectatorHostByController.Remove(clientId);
+            _spectatorHostControllers.Remove(host);
+            if (_spectatorHosts.Contains(host))
+                _availableSpectatorHosts.Add(host);
+        }
+    }
 
     internal bool AddTNHPlayer(int instance, int playerId)
     {

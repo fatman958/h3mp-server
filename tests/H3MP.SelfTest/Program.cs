@@ -757,6 +757,36 @@ try
               allocatedInstanceA > 0 && allocatedInstanceB == allocatedInstanceA,
               "standalone H3VR instance creation is allocated and relayed");
 
+        await A.SendTcp(new W(ClientPackets.spectatorHost).B(true).Framed());
+        var aSpectator = await A.ExpectTcp(ServerPackets.spectatorHost);
+        var bSpectator = await B.ExpectTcp(ServerPackets.spectatorHost);
+        Check(aSpectator.I() == A.Id && aSpectator.B() &&
+              bSpectator.I() == A.Id && bSpectator.B(),
+              "spectator-host registration is relayed");
+
+        await B.SendTcp(new W(ClientPackets.requestSpectatorHost).Framed());
+        var aAssignment = await A.ExpectTcp(ServerPackets.spectatorHostAssignment);
+        var bAssignment = await B.ExpectTcp(ServerPackets.spectatorHostAssignment);
+        Check(aAssignment.I() == A.Id && aAssignment.I() == B.Id && !aAssignment.B() &&
+              bAssignment.I() == A.Id && bAssignment.I() == B.Id && !bAssignment.B(),
+              "an available spectator host is assigned to the requesting controller");
+
+        await B.SendTcp(new W(ClientPackets.spectatorHostOrderTNHHost).B(true).Framed());
+        var aOrder = await A.ExpectTcp(ServerPackets.spectatorHostOrderTNHHost);
+        Check(aOrder.B(), "spectator-host TNH setup order is delivered to the host");
+
+        await A.SendTcp(new W(ClientPackets.TNHSpectatorHostReady).I(1).Framed());
+        var bReady = await B.ExpectTcp(ServerPackets.TNHSpectatorHostReady);
+        Check(bReady.I() == 1, "spectator-host ready is delivered to the controller");
+
+        await B.SendTcp(new W(ClientPackets.spectatorHostStartTNH).I(A.Id).Framed());
+        Check((await A.ExpectTcp(ServerPackets.spectatorHostStartTNH)).Bytes.Length == 0,
+              "spectator-host start is delivered to the assigned host");
+
+        await B.SendTcp(new W(ClientPackets.unassignSpectatorHost).Framed());
+        var aUnassigned = await A.ExpectTcp(ServerPackets.unassignSpectatorHost);
+        Check(aUnassigned.Bytes.Length == 0, "unassigning a spectator host returns the host");
+
         await A.SendTcp(new W(ClientPackets.addTNHInstance)
             .I(A.Id).B(true).I(1).I(2).I(3).I(4).I(5).I(6).I(7).I(8).I(9).I(10).I(1234)
             .S("TestLevel").Framed());
