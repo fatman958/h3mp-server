@@ -28,6 +28,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.playerColor, PlayerColor);
         Register(ClientPackets.playerDamage, PlayerDamage);
         Register(ClientPackets.breakableGlassDamage, BreakableGlassDamage);
+        Register(ClientPackets.roundSplode, RoundSplode);
         Register(ClientPackets.weaponFire, WeaponFire);
         Register(ClientPackets.remoteGunChamber, RemoteGunChamber);
         Register(
@@ -418,6 +419,18 @@ internal sealed class ClientHandlers
     /// <summary>[int trackedId][opaque upstream Damage fields], delivered to the object's controller.</summary>
     private static void BreakableGlassDamage(GameServer s, ClientConnection c, Packet p)
         => s.RelayBreakableGlassDamage(c, p.ReadInt(), p.PeekRemaining());
+
+    private static void RoundSplode(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = ReadFiniteFloat(p, ClientPackets.roundSplode);
+        _ = p.ReadBool();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in roundSplode.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.roundSplode, trackedId, fields);
+    }
 
     private static void WeaponFire(GameServer s, ClientConnection c, Packet p)
     {

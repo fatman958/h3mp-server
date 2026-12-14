@@ -1534,6 +1534,26 @@ try
         Check((await A.Drain(A.Tcp, 100)).Count == 0,
               "negative sight-raiser indices are rejected");
 
+        var roundSplodePacket = new W(ClientPackets.roundSplode)
+            .I(trackedId).F(1.5f).B(true).Framed();
+        await A.SendTcp(roundSplodePacket);
+        var roundSplode = await B.ExpectTcp(ServerPackets.roundSplode);
+        Check(roundSplode.I() == trackedId && roundSplode.F() == 1.5f &&
+              roundSplode.B() && roundSplode.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "round explosion preserves impulse data without owner echo");
+        await B.SendTcp(roundSplodePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof round explosions");
+        await B.SendTcp(new W(ClientPackets.roundSplode)
+            .I(trackedId).F(float.PositiveInfinity).B(true).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "round explosions with non-finite impulse are rejected");
+        await B.SendTcp(new W(ClientPackets.roundSplode)
+            .I(trackedId).F(1.5f).B(true).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed round explosions are rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
