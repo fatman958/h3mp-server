@@ -6,7 +6,7 @@ Statuses describe verified implementation, not feature ideas.
 ## Baseline
 
 - Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
-- H3MP.SelfTest passes 248/248 and H3MP.LaserSyncTest passes 29/29.
+- H3MP.SelfTest passes 252/252 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 
@@ -71,7 +71,7 @@ Statuses describe verified implementation, not feature ideas.
 | TNH crate packets | COMPLETED | Explicit tracked-ID crate health/token/loot/damage/destroy handlers | Commit `d852d24` |
 | Tracked firearm action relays | COMPLETED | Parses 13 verified firearm packets, including `attachableFirearmFire`, `chamberRound`, `grappleGunFire`, and `stingerLauncherFire`; rejects malformed/non-finite data, checks object ownership and room, relays to peers over TCP without echoing to sender; separate route diagnostics | Ownership, payload, invalid-input, and metrics self-tests |
 | Remaining shot/fire/weapon synchronization | PARTIAL | 13 verified firearm packets are explicit; other weapon/fire packet layouts and real H3VR behavior remain unverified | Per-handler tests and manual H3VR verification |
-| Sosig synchronization | NOT STARTED | Per-Sosig tracked IDs and exact state payload semantics | External H3VR verification |
+| Sosig synchronization | PARTIAL | `sosigWeaponFire` validates recoil/projectile data and routes only from the tracked-object owner; per-Sosig tracking, other state packets, and actual H3VR behavior remain unverified | Socket tests; manual H3VR verification |
 | Construct/TNH-specific systems | NOT STARTED | Per-object tracked payload semantics | External H3VR verification |
 
 ## Remaining deployment/documentation

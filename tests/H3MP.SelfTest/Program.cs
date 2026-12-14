@@ -1296,6 +1296,29 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "malformed attachable-firearm shots are rejected");
 
+        var sosigWeaponFirePacket = new W(ClientPackets.sosigWeaponFire).I(trackedId)
+            .F(1.5f).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(sosigWeaponFirePacket);
+        var sosigWeaponFire = await B.ExpectTcp(ServerPackets.sosigWeaponFire);
+        Check(sosigWeaponFire.I() == trackedId && sosigWeaponFire.F() == 1.5f &&
+              sosigWeaponFire.By() == 1 && sosigWeaponFire.F() == 1 &&
+              sosigWeaponFire.F() == 2 && sosigWeaponFire.F() == 3 &&
+              sosigWeaponFire.F() == 4 && sosigWeaponFire.F() == 5 &&
+              sosigWeaponFire.F() == 6 && sosigWeaponFire.Remaining == 0 &&
+              (await A.Drain(A.Tcp, 100)).Count == 0,
+              "Sosig weapon fire preserves recoil and projectile data without owner echo");
+        await B.SendTcp(sosigWeaponFirePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof Sosig weapon fire");
+        await A.SendTcp(new W(ClientPackets.sosigWeaponFire).I(trackedId)
+            .F(float.NaN).By(1).V(1, 2, 3).V(4, 5, 6).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "Sosig weapon fire with non-finite recoil is rejected");
+        await A.SendTcp(new W(ClientPackets.sosigWeaponFire).I(trackedId)
+            .F(1.5f).By(1).V(1, 2, 3).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "malformed Sosig weapon fire is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
