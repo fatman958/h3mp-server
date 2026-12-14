@@ -732,6 +732,26 @@ try
               bPlaying.I() == A.Id && bPlaying.I() == tnhInstance,
               "player joins the active TNH membership");
 
+        await A.SendTcp(new W(ClientPackets.requestTNHInit).I(tnhInstance).Framed());
+        var aInitializer = await A.ExpectTcp(ServerPackets.TNHInitializer);
+        var bInitializer = await B.ExpectTcp(ServerPackets.TNHInitializer);
+        Check(aInitializer.I() == tnhInstance && aInitializer.I() == A.Id &&
+              bInitializer.I() == tnhInstance && bInitializer.I() == A.Id,
+              "first TNH initializer request assigns the requesting player");
+
+        await B.SendTcp(new W(ClientPackets.requestTNHInit).I(tnhInstance).Framed());
+        await B.SendTcp(new W(ClientPackets.TNHInit).I(tnhInstance).Framed());
+        await Task.Delay(50);
+        Check((await B.Drain(B.Tcp, 150)).Count == 0,
+              "duplicate initialization requests and wrong initializer signals are ignored");
+
+        await A.SendTcp(new W(ClientPackets.TNHInit).I(tnhInstance).Framed());
+        var aInitComplete = await A.ExpectTcp(ServerPackets.TNHInitializer);
+        var bInitComplete = await B.ExpectTcp(ServerPackets.TNHInitializer);
+        Check(aInitComplete.I() == tnhInstance && aInitComplete.I() == A.Id &&
+              bInitComplete.I() == tnhInstance && bInitComplete.I() == A.Id,
+              "the assigned TNH initializer broadcasts initialization completion");
+
         await A.SendTcp(new W(ClientPackets.setTNHProgression).I(2).I(tnhInstance).Framed());
         Check((await A.ExpectTcp(ServerPackets.setTNHProgression)).I() == 2 &&
               (await B.ExpectTcp(ServerPackets.setTNHProgression)).I() == 2,
