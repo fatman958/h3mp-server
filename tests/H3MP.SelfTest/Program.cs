@@ -1388,6 +1388,22 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "malformed flintlock fire is rejected");
 
+        var nodeFirePacket = new W(ClientPackets.nodeFire).I(trackedId)
+            .F(1.5f).V(1, 2, 3).Framed();
+        await A.SendTcp(nodeFirePacket);
+        var nodeFire = await B.ExpectTcp(ServerPackets.nodeFire);
+        Check(nodeFire.I() == trackedId && nodeFire.F() == 1.5f &&
+              nodeFire.F() == 1 && nodeFire.F() == 2 && nodeFire.F() == 3 &&
+              nodeFire.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "tracked node fire preserves velocity and direction without owner echo");
+        await B.SendTcp(nodeFirePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof tracked node fire");
+        await B.SendTcp(new W(ClientPackets.nodeFire).I(trackedId)
+            .F(float.PositiveInfinity).V(1, 2, 3).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "tracked node fire with non-finite velocity is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);

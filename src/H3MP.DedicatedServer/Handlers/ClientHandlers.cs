@@ -36,6 +36,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
         Register(ClientPackets.gatlingGunFire, GatlingGunFire);
         Register(ClientPackets.flintlockWeaponFire, FlintlockWeaponFire);
+        Register(ClientPackets.nodeFire, NodeFire);
         Register(ClientPackets.integratedFirearmFire, IntegratedFirearmFire);
         Register(ClientPackets.breakActionWeaponFire, BreakActionWeaponFire);
         Register(ClientPackets.derringerFire, DerringerFire);
@@ -540,6 +541,18 @@ internal sealed class ClientHandlers
             throw new ProtocolException("trailing bytes in flintlockWeaponFire.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.flintlockWeaponFire, trackedId, fields);
+    }
+
+    private static void NodeFire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = ReadFiniteFloat(p, ClientPackets.nodeFire);
+        ReadFiniteVector3(p, ClientPackets.nodeFire);
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in nodeFire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.nodeFire, trackedId, fields);
     }
 
     private static void IntegratedFirearmFire(GameServer s, ClientConnection c, Packet p)
