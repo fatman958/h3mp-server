@@ -33,6 +33,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.chamberRound, ChamberRound);
         Register(ClientPackets.attachableFirearmFire, AttachableFirearmFire);
         Register(ClientPackets.sosigWeaponFire, SosigWeaponFire);
+        Register(ClientPackets.LAPD2019Fire, LAPD2019Fire);
         Register(ClientPackets.integratedFirearmFire, IntegratedFirearmFire);
         Register(ClientPackets.breakActionWeaponFire, BreakActionWeaponFire);
         Register(ClientPackets.derringerFire, DerringerFire);
@@ -408,8 +409,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.weaponFire);
+            ReadFiniteVector3(p, ClientPackets.weaponFire);
         }
         _ = p.ReadInt();
         if (p.UnreadLength != 0)
@@ -418,13 +419,13 @@ internal sealed class ClientHandlers
         s.RelayTrackedRoomPacket(c, ClientPackets.weaponFire, trackedId, fields);
     }
 
-    private static void ReadFiniteVector3(Packet p)
+    private static void ReadFiniteVector3(Packet p, ClientPackets packet)
     {
         float x = p.ReadFloat();
         float y = p.ReadFloat();
         float z = p.ReadFloat();
         if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
-            throw new ProtocolException("non-finite vector in weaponFire.");
+            throw new ProtocolException($"non-finite vector in {packet}.");
     }
 
     private static void RemoteGunChamber(GameServer s, ClientConnection c, Packet p)
@@ -461,8 +462,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.attachableFirearmFire);
+            ReadFiniteVector3(p, ClientPackets.attachableFirearmFire);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in attachableFirearmFire.");
@@ -480,13 +481,32 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.sosigWeaponFire);
+            ReadFiniteVector3(p, ClientPackets.sosigWeaponFire);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in sosigWeaponFire.");
 
         s.RelayTrackedRoomPacket(c, ClientPackets.sosigWeaponFire, trackedId, fields);
+    }
+
+    private static void LAPD2019Fire(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadInt();
+        _ = p.ReadShort();
+        _ = p.ReadShort();
+        int positions = p.ReadByte();
+        for (int i = 0; i < positions; i++)
+        {
+            ReadFiniteVector3(p, ClientPackets.LAPD2019Fire);
+            ReadFiniteVector3(p, ClientPackets.LAPD2019Fire);
+        }
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in LAPD2019Fire.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.LAPD2019Fire, trackedId, fields);
     }
 
     private static void IntegratedFirearmFire(GameServer s, ClientConnection c, Packet p)
@@ -498,8 +518,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.integratedFirearmFire);
+            ReadFiniteVector3(p, ClientPackets.integratedFirearmFire);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in integratedFirearmFire.");
@@ -517,8 +537,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.breakActionWeaponFire);
+            ReadFiniteVector3(p, ClientPackets.breakActionWeaponFire);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in breakActionWeaponFire.");
@@ -536,8 +556,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.derringerFire);
+            ReadFiniteVector3(p, ClientPackets.derringerFire);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in derringerFire.");
@@ -555,8 +575,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, packet);
+            ReadFiniteVector3(p, packet);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException($"trailing bytes in {packet}.");
@@ -574,8 +594,8 @@ internal sealed class ClientHandlers
         int positions = p.ReadByte();
         for (int i = 0; i < positions; i++)
         {
-            ReadFiniteVector3(p);
-            ReadFiniteVector3(p);
+            ReadFiniteVector3(p, ClientPackets.leverActionFirearmFire);
+            ReadFiniteVector3(p, ClientPackets.leverActionFirearmFire);
         }
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in leverActionFirearmFire.");
@@ -587,8 +607,8 @@ internal sealed class ClientHandlers
     {
         byte[] fields = p.PeekRemaining().ToArray();
         int trackedId = p.ReadInt();
-        ReadFiniteVector3(p);
-        ReadFiniteVector3(p);
+        ReadFiniteVector3(p, ClientPackets.stingerLauncherFire);
+        ReadFiniteVector3(p, ClientPackets.stingerLauncherFire);
         ReadFiniteQuaternion(p);
         if (p.UnreadLength != 0)
             throw new ProtocolException("trailing bytes in stingerLauncherFire.");

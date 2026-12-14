@@ -1319,6 +1319,24 @@ try
         Check((await B.Drain(B.Tcp, 100)).Count == 0,
               "malformed Sosig weapon fire is rejected");
 
+        var lapdFirePacket = new W(ClientPackets.LAPD2019Fire).I(trackedId)
+            .I(7).Sh(3).Sh(4).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
+        await A.SendTcp(lapdFirePacket);
+        var lapdFire = await B.ExpectTcp(ServerPackets.LAPD2019Fire);
+        Check(lapdFire.I() == trackedId && lapdFire.I() == 7 &&
+              lapdFire.Sh() == 3 && lapdFire.Sh() == 4 && lapdFire.By() == 1 &&
+              lapdFire.F() == 1 && lapdFire.F() == 2 && lapdFire.F() == 3 &&
+              lapdFire.F() == 4 && lapdFire.F() == 5 && lapdFire.F() == 6 &&
+              lapdFire.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "LAPD 2019 fire preserves chamber, round, and projectile data without owner echo");
+        await B.SendTcp(lapdFirePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof LAPD 2019 fire");
+        await A.SendTcp(new W(ClientPackets.LAPD2019Fire).I(trackedId)
+            .I(7).Sh(3).Sh(4).By(1).V(float.PositiveInfinity, 2, 3).V(4, 5, 6).Framed());
+        Check((await B.Drain(B.Tcp, 100)).Count == 0,
+              "LAPD 2019 fire with non-finite vectors is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
