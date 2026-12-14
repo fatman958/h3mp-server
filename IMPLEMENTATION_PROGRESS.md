@@ -6,7 +6,7 @@ Statuses describe verified implementation, not feature ideas.
 ## Baseline
 
 - Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
-- H3MP.SelfTest passes 304/304 and H3MP.LaserSyncTest passes 29/29.
+- H3MP.SelfTest passes 307/307 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 
@@ -75,6 +75,7 @@ Statuses describe verified implementation, not feature ideas.
 | Round explosion relay | COMPLETED | Validates tracked-object ownership, finite velocity multiplier, and exact payload before relaying round explosion parameters to room peers | Socket payload, spoof, non-finite, and malformed-input tests |
 | LAPD 2019 battery extraction relay | COMPLETED | Validates tracked-object ownership and exact payload before notifying room peers of battery extraction | Socket payload, spoof, and malformed-input tests |
 | LAPD 2019 battery load relay | COMPLETED | Validates ownership and room membership of both the LAPD device and battery before relaying the load event | Socket tests cover both object owners, unknown IDs, payload fidelity, and malformed input |
+| Sosig vaporization relay | COMPLETED | Validates tracked-object ownership and exact IFF payload before relaying the vaporization event | Socket payload, spoof, and malformed-input tests |
 | Remaining shot/fire/weapon synchronization | PARTIAL | 17 verified firearm packets are explicit; other weapon/fire packet layouts and real H3VR behavior remain unverified | Per-handler tests and manual H3VR verification |
 | Ammo round insertion | PARTIAL | `magazineAddRound`, `clipAddRound`, and `speedloaderChamberLoad` validate tracked IDs, round class, chamber index, payload size, and ownership; magazine/clip loading and other ammo-state packets remain | Socket payload, spoof, and malformed-input tests |
 | Sosig synchronization | PARTIAL | `sosigWeaponFire` validates recoil/projectile data and routes only from the tracked-object owner; per-Sosig tracking, other state packets, and actual H3VR behavior remain unverified | Socket tests; manual H3VR verification |

@@ -31,6 +31,7 @@ internal sealed class ClientHandlers
         Register(ClientPackets.roundSplode, RoundSplode);
         Register(ClientPackets.LAPD2019LoadBattery, LAPD2019LoadBattery);
         Register(ClientPackets.LAPD2019ExtractBattery, LAPD2019ExtractBattery);
+        Register(ClientPackets.sosigVaporize, SosigVaporize);
         Register(ClientPackets.weaponFire, WeaponFire);
         Register(ClientPackets.remoteGunChamber, RemoteGunChamber);
         Register(
@@ -454,6 +455,17 @@ internal sealed class ClientHandlers
 
         s.RelayTrackedRoomPacketForObjects(
             c, ClientPackets.LAPD2019LoadBattery, trackedId, batteryTrackedId, fields);
+    }
+
+    private static void SosigVaporize(GameServer s, ClientConnection c, Packet p)
+    {
+        byte[] fields = p.PeekRemaining().ToArray();
+        int trackedId = p.ReadInt();
+        _ = p.ReadByte();
+        if (p.UnreadLength != 0)
+            throw new ProtocolException("trailing bytes in sosigVaporize.");
+
+        s.RelayTrackedRoomPacket(c, ClientPackets.sosigVaporize, trackedId, fields);
     }
 
     private static void WeaponFire(GameServer s, ClientConnection c, Packet p)

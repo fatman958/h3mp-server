@@ -1628,6 +1628,21 @@ try
             return true;
         });
 
+        var sosigVaporizePacket = new W(ClientPackets.sosigVaporize)
+            .I(trackedId).By(3).Framed();
+        await A.SendTcp(sosigVaporizePacket);
+        var sosigVaporize = await B.ExpectTcp(ServerPackets.sosigVaporize);
+        Check(sosigVaporize.I() == trackedId && sosigVaporize.By() == 3 &&
+              sosigVaporize.Remaining == 0 && (await A.Drain(A.Tcp, 100)).Count == 0,
+              "Sosig vaporization preserves IFF without owner echo");
+        await B.SendTcp(sosigVaporizePacket);
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "a non-controller cannot spoof Sosig vaporization");
+        await B.SendTcp(new W(ClientPackets.sosigVaporize)
+            .I(trackedId).By(3).By(1).Framed());
+        Check((await A.Drain(A.Tcp, 100)).Count == 0,
+              "malformed Sosig vaporization is rejected");
+
         var integratedFirePacket = new W(ClientPackets.integratedFirearmFire).I(trackedId)
             .Sh(11).Sh(12).By(1).V(1, 2, 3).V(4, 5, 6).Framed();
         await A.SendTcp(integratedFirePacket);
