@@ -842,9 +842,21 @@ try
         var (crateA, _) = await Join(crateServer.Port, "crate-a", "Sandbox");
         var (crateB, _) = await Join(crateServer.Port, "crate-b", "Sandbox");
         await crateA.ExpectTcp(ServerPackets.spawnPlayer);
+        await OnLoop(crateServer, () =>
+        {
+            crateServer.Objects.Update(99, crateA.Id, "Sandbox", 0, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
         await crateA.SendTcp(new W(ClientPackets.shatterableCrateSetHoldingHealth).I(99).Framed());
         Check((await crateB.ExpectTcp(ServerPackets.shatterableCrateSetHoldingHealth)).I() == 99,
               "shatterable crate state works with passthrough disabled");
+        await crateB.SendTcp(new W(ClientPackets.shatterableCrateSetHoldingHealth).I(99).Framed());
+        await Task.Delay(50);
+        var crateAReplies = await crateA.Drain(crateA.Tcp, 100);
+        var crateBReplies = await crateB.Drain(crateB.Tcp, 100);
+        Check(!crateAReplies.Any(p => p.id == (int)ServerPackets.shatterableCrateSetHoldingHealth) &&
+              !crateBReplies.Any(p => p.id == (int)ServerPackets.shatterableCrateSetHoldingHealth),
+              "a non-controller cannot spoof shatterable crate state");
         crateA.Dispose();
         crateB.Dispose();
         await crateServer.StopAsync();
@@ -858,6 +870,11 @@ try
               allocatedInstanceA > 0 && allocatedInstanceB == allocatedInstanceA,
               "standalone H3VR instance creation is allocated and relayed");
 
+        await OnLoop(server, () =>
+        {
+            server.Objects.Update(99, A.Id, "Sandbox", 0, (int)ServerPackets.trackedObject, Array.Empty<byte>());
+            return true;
+        });
         await A.SendTcp(new W(ClientPackets.shatterableCrateSetHoldingHealth).I(99).Framed());
         Check((await B.ExpectTcp(ServerPackets.shatterableCrateSetHoldingHealth)).I() == 99,
               "TNH crate holding-health state is relayed");
@@ -867,6 +884,11 @@ try
         await A.SendTcp(new W(ClientPackets.shatterableCrateSetUsesLoot).I(99).Framed());
         Check((await B.ExpectTcp(ServerPackets.shatterableCrateSetUsesLoot)).I() == 99,
               "TNH crate loot state is relayed");
+        await OnLoop(server, () =>
+        {
+            server.Objects.Remove(99);
+            return true;
+        });
 
         await A.SendTcp(new W(ClientPackets.spectatorHost).B(true).Framed());
         var aSpectator = await A.ExpectTcp(ServerPackets.spectatorHost);

@@ -217,6 +217,13 @@ internal sealed class ClientHandlers
             throw new ProtocolException($"player {playerId} is not host of TNH instance {session.Instance}.");
     }
 
+    private static void RequireHost(TNHSession session, ClientConnection connection)
+    {
+        RequireHost(session, connection.Id);
+        if (session.HostConnectionIdentity != connection.ConnectionIdentity)
+            throw new ProtocolException($"connection is not the active host of TNH instance {session.Instance}.");
+    }
+
     private static void RequireController(TNHSession session, int playerId)
     {
         RequireMember(session, playerId);
@@ -935,7 +942,7 @@ internal sealed class ClientHandlers
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in addTNHInstance.");
         if (hostId != c.Id) throw new ProtocolException($"TNH host ID {hostId} does not match client {c.Id}.");
 
-        var session = s.AllocateTNHSession(hostId);
+        var session = s.AllocateTNHSession(hostId, c.ConnectionIdentity);
         session.LetPeopleJoin = letPeopleJoin;
         session.ProgressionSetting = progression;
         session.HealthModeSetting = healthMode;
@@ -960,6 +967,8 @@ internal sealed class ClientHandlers
             throw new ProtocolException($"unknown TNH instance {instance}.");
         if (session.CurrentlyPlaying.Contains(c.Id))
             return;
+        if (!session.LetPeopleJoin && session.HostId < 0)
+            throw new ProtocolException($"TNH instance {instance} has no active host.");
         if (!session.LetPeopleJoin && session.CurrentlyPlaying.Count > 0 && c.Id != session.HostId)
             throw new ProtocolException($"TNH instance {instance} is closed to new players.");
         if (!s.AddTNHPlayer(instance, c.Id)) throw new ProtocolException($"unknown TNH instance {instance}.");
@@ -1027,7 +1036,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException($"trailing bytes in {packetName}.");
         var session = RequireTNH(s, instance);
-        RequireHost(session, c.Id);
+        RequireHost(session, c);
         apply(session, value);
         relay(s, instance, value);
     }
@@ -1038,7 +1047,7 @@ internal sealed class ClientHandlers
         int instance = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in setTNHLevelID.");
         var session = RequireTNH(s, instance);
-        RequireHost(session, c.Id);
+        RequireHost(session, c);
         session.LevelId = levelId;
         ServerSend.SetTNHLevelId(s, instance, levelId);
     }
@@ -1049,7 +1058,7 @@ internal sealed class ClientHandlers
         int controller = p.ReadInt();
         if (p.UnreadLength != 0) throw new ProtocolException("trailing bytes in setTNHController.");
         var session = RequireTNH(s, instance);
-        RequireHost(session, c.Id);
+        RequireHost(session, c);
         if (!session.CurrentlyPlaying.Contains(controller))
             throw new ProtocolException($"player {controller} is not active in TNH instance {instance}.");
         session.Controller = controller;
@@ -1442,6 +1451,13 @@ internal sealed class ClientHandlers
     {
         int trackedId = p.ReadInt();
         if (trackedId < 0) throw new ProtocolException($"invalid shatterable crate tracked ID {trackedId}.");
+        var entry = s.Objects.Get(trackedId);
+        if (entry is null)
+            throw new ProtocolException($"unknown shatterable crate tracked ID {trackedId}.");
+        if (entry.Controller != c.Id)
+            throw new ProtocolException($"client {c.Id} does not control shatterable crate {trackedId}.");
+        if (c.Player is null || entry.Scene != c.Player.Scene || entry.Instance != c.Player.Instance)
+            throw new ProtocolException($"shatterable crate {trackedId} is outside client {c.Id}'s room.");
         s.RelayRoomPacket(c, (int)packet, p.PeekRemaining(), trackedId);
     }
 

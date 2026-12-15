@@ -16,6 +16,28 @@ namespace H3MP.Networking
 {
     public class ServerHandle
     {
+        private static bool TryRequireTNHHost(int clientID, int instance)
+        {
+            if (!GameManager.TNHInstances.TryGetValue(instance, out TNHInstance session) || session.hostID != clientID)
+            {
+                Mod.LogWarning($"Rejected unauthorized TNH host operation from client {clientID} for instance {instance}");
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryRequireTNHController(int clientID, int instance)
+        {
+            if (!GameManager.TNHInstances.TryGetValue(instance, out TNHInstance session) ||
+                session.controller != clientID ||
+                !session.currentlyPlaying.Contains(clientID))
+            {
+                Mod.LogWarning($"Rejected unauthorized TNH controller operation from client {clientID} for instance {instance}");
+                return false;
+            }
+            return true;
+        }
+
         public static void WelcomeReceived(int clientID, Packet packet)
         {
             int clientIDCheck = packet.ReadInt();
@@ -237,6 +259,11 @@ namespace H3MP.Networking
         public static void AddTNHInstance(int clientID, Packet packet)
         {
             int hostID = packet.ReadInt();
+            if (hostID != clientID)
+            {
+                Mod.LogWarning("Rejected TNH instance creation with host ID not matching sender.");
+                return;
+            }
             bool letPeopleJoin = packet.ReadBool();
             int progressionTypeSetting = packet.ReadInt();
             int healthModeSetting = packet.ReadInt();
@@ -2382,7 +2409,15 @@ namespace H3MP.Networking
             }
             else
             {
-                GameManager.TNHInstances[instance].AddCurrentlyPlaying(true, clientID, true);
+                TNHInstance session = GameManager.TNHInstances[instance];
+                if (!session.letPeopleJoin &&
+                    session.currentlyPlaying.Count > 0 &&
+                    clientID != session.hostID)
+                {
+                    Mod.LogWarning($"Rejected closed TNH join for client {clientID} on instance {instance}");
+                    return;
+                }
+                session.AddCurrentlyPlaying(true, clientID, true);
             }
         }
 
@@ -2400,6 +2435,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].progressionTypeSetting = i;
             
@@ -2419,6 +2455,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].equipmentModeSetting = i;
             
@@ -2438,6 +2475,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].healthModeSetting = i;
             
@@ -2457,6 +2495,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].targetModeSetting = i;
             
@@ -2476,6 +2515,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].AIDifficultyModifier = i;
             
@@ -2495,6 +2535,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].radarModeModifier = i;
             
@@ -2514,6 +2555,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].itemSpawnerMode = i;
             
@@ -2533,6 +2575,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].backpackMode = i;
             
@@ -2552,6 +2595,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].healthMult = i;
             
@@ -2571,6 +2615,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].sosiggunShakeReloading = i;
             
@@ -2590,6 +2635,7 @@ namespace H3MP.Networking
         {
             int i = packet.ReadInt();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             GameManager.TNHInstances[instance].TNHSeed = i;
             
@@ -2609,6 +2655,7 @@ namespace H3MP.Networking
         {
             string levelID = packet.ReadString();
             int instance = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
             
             if(GameManager.TNHInstances.TryGetValue(instance, out TNHInstance actualInstance))
             {
@@ -2647,6 +2694,13 @@ namespace H3MP.Networking
         {
             int instance = packet.ReadInt();
             int newController = packet.ReadInt();
+            if (!TryRequireTNHHost(clientID, instance)) return;
+            if (!GameManager.TNHInstances.TryGetValue(instance, out TNHInstance session) ||
+                !session.currentlyPlaying.Contains(newController))
+            {
+                Mod.LogWarning($"Rejected TNH controller assignment to inactive player {newController}");
+                return;
+            }
 
             Mod.LogInfo("Server received order to set TNH instance: " + instance + " controller to: " + newController, false);
             GameManager.TNHInstances[instance].controller = newController;
@@ -2723,6 +2777,7 @@ namespace H3MP.Networking
         {
             int instance = packet.ReadInt();
             int amount = packet.ReadInt();
+            if (!TryRequireTNHController(clientID, instance)) return;
 
             if(GameManager.TNHInstances.TryGetValue(instance, out TNHInstance currentInstance))
             {

@@ -4,6 +4,7 @@ public sealed class TNHSession
 {
     public int Instance { get; }
     public int HostId { get; internal set; }
+    public Guid? HostConnectionIdentity { get; internal set; }
     public bool LetPeopleJoin { get; internal set; }
     public int ProgressionSetting { get; internal set; }
     public int HealthModeSetting { get; internal set; }

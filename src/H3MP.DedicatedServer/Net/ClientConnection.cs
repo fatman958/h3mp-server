@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.Channels;
 using H3MP.DedicatedServer.Protocol;
 
@@ -20,7 +23,10 @@ public sealed class ClientConnection
     private const long MaxQueuedBytes = 16L * 1024 * 1024;
 
     private readonly GameServer _server;
-    private readonly NetworkStream _stream;
+    private Stream _stream;
+    private readonly bool _tlsRequired;
+    private readonly TaskCompletionSource _transportReady =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _sendGate = new();
     private readonly Channel<byte[]> _out = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(MaxQueuedMessages)
@@ -32,6 +38,7 @@ public sealed class ClientConnection
     private int _closed;
 
     public int Id { get; }
+    public Guid ConnectionIdentity { get; } = Guid.NewGuid();
     public TcpClient Tcp { get; }
     public IPAddress RemoteAddress { get; }
     public string Remote { get; }
@@ -58,12 +65,13 @@ public sealed class ClientConnection
 
     public bool Closed => Volatile.Read(ref _closed) == 1;
 
-    internal ClientConnection(GameServer server, int id, TcpClient tcp, long nowMs)
+    internal ClientConnection(GameServer server, int id, TcpClient tcp, long nowMs, bool tlsRequired)
     {
         _server = server;
         Id = id;
         Tcp = tcp;
         _stream = tcp.GetStream();
+        _tlsRequired = tlsRequired;
         var ep = (IPEndPoint)tcp.Client.RemoteEndPoint!;
         RemoteAddress = BanList.Norm(ep.Address);   // IPv4-mapped IPv6 -> plain IPv4, so bans/limits match either way
         Remote = ep.ToString();
@@ -72,6 +80,7 @@ public sealed class ClientConnection
 
     internal void Start()
     {
+        if (!_tlsRequired) _transportReady.TrySetResult();
         _ = Task.Run(ReadLoopAsync);
         _ = Task.Run(WriteLoopAsync);
     }
@@ -128,6 +137,22 @@ public sealed class ClientConnection
         int start = 0, end = 0;
         try
         {
+            if (_tlsRequired)
+            {
+                var tls = new SslStream(_stream, leaveInnerStreamOpen: false);
+                using var timeout = new CancellationTokenSource(
+                    TimeSpan.FromSeconds(_server.Config.HandshakeTimeoutSeconds));
+                await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = _server.GameTlsCertificate,
+                    EnabledSslProtocols = SslProtocols.Tls12,
+                    ClientCertificateRequired = false,
+                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                }, timeout.Token).ConfigureAwait(false);
+                _stream = tls;
+            }
+            _transportReady.TrySetResult();
+
             while (!Closed)
             {
                 if (end == acc.Length)
@@ -204,6 +229,7 @@ public sealed class ClientConnection
         }
         catch (Exception ex)
         {
+            _transportReady.TrySetException(ex);
             if (!Closed)
                 await _server.PostAsync(() => _server.Disconnect(this, "read error: " + ex.Message))
                     .ConfigureAwait(false);
@@ -214,6 +240,7 @@ public sealed class ClientConnection
     {
         try
         {
+            await _transportReady.Task.ConfigureAwait(false);
             await foreach (byte[] data in _out.Reader.ReadAllAsync().ConfigureAwait(false))
             {
                 await _stream.WriteAsync(data).ConfigureAwait(false);

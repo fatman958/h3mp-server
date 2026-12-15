@@ -11,6 +11,7 @@ namespace H3MP.Networking
     public class TNHInstance
     {
         public int instance = -1;
+        public int hostID = -1;
         private int _controller = -1;
         public int controller { set { Mod.LogInfo("TNH instance at "+instance+" controller being set to "+value+":\n"+Environment.StackTrace, false); _controller = value; } get { return _controller; } }
         public TNH_Manager manager;
@@ -65,6 +66,7 @@ namespace H3MP.Networking
                                 int itemSpawnerMode, int backpackMode, int healthMult, int sosiggunShakeReloading, int TNHSeed, string levelID)
         {
             this.instance = instance;
+            this.hostID = hostID;
             playerIDs = new List<int>();
             playerIDs.Add(hostID);
             currentlyPlaying = new List<int>();
@@ -165,6 +167,11 @@ namespace H3MP.Networking
 
         public void RemoveCurrentlyPlaying(bool send, int ID, bool fromServer = false)
         {
+            if (ID == hostID)
+            {
+                hostID = -1;
+                letPeopleJoin = false;
+            }
             if ((letPeopleJoin || currentlyPlaying.Count == 0) && Mod.TNHInstanceList != null && Mod.joinTNHInstances != null && !Mod.joinTNHInstances.ContainsKey(instance))
             {
                 GameObject newInstance = GameObject.Instantiate<GameObject>(Mod.TNHInstancePrefab, Mod.TNHInstanceList.transform);

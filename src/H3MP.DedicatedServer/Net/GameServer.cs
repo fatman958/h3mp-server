@@ -1681,7 +1681,7 @@ public sealed class GameServer
         }
         Rooms.Remove(p.Scene, p.Instance, p.Id);
         ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
-        RemoveFromTNHSessions(p.Id);
+        RemoveFromTNHSessions(p.Id, conn.ConnectionIdentity);
         RemoveSpectatorHost(p.Id);
         BumpInstance(p.Instance, -1);
         Log.Info($"Player {p.Id} \"{Logger.Clean(p.Username)}\" left ({reason}). {PlayerCount} online.");
@@ -1689,7 +1689,7 @@ public sealed class GameServer
         PublishIndexPlayerCount();
     }
 
-    internal TNHSession CreateTNHSession(int instance, int hostId)
+    internal TNHSession CreateTNHSession(int instance, int hostId, Guid hostConnectionIdentity)
     {
         if (!_tnhSessions.TryGetValue(instance, out var session))
         {
@@ -1697,13 +1697,14 @@ public sealed class GameServer
             _tnhSessions.Add(instance, session);
         }
         session.HostId = hostId;
+        session.HostConnectionIdentity = hostConnectionIdentity;
         session.PlayerIds.Add(hostId);
         return session;
     }
 
-    internal TNHSession AllocateTNHSession(int hostId)
+    internal TNHSession AllocateTNHSession(int hostId, Guid hostConnectionIdentity)
     {
-        return CreateTNHSession(AllocateInstanceId(), hostId);
+        return CreateTNHSession(AllocateInstanceId(), hostId, hostConnectionIdentity);
     }
 
     internal int AllocateStandaloneInstance()
@@ -1858,10 +1859,19 @@ public sealed class GameServer
         return true;
     }
 
-    private void RemoveFromTNHSessions(int playerId)
+    private void RemoveFromTNHSessions(int playerId, Guid connectionIdentity)
     {
         foreach (int instance in _tnhSessions.Keys.ToArray())
+        {
+            if (_tnhSessions.TryGetValue(instance, out var session) &&
+                session.HostConnectionIdentity == connectionIdentity)
+            {
+                session.HostId = -1;
+                session.HostConnectionIdentity = null;
+                session.ResetRun();
+            }
             RemoveTNHPlayer(instance, playerId);
+        }
     }
 
     internal void OnIndexServerListed(IndexServerClient client, int generation, int entryId)
