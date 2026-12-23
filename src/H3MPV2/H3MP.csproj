@@ -110,6 +110,7 @@
     <Compile Include="src\tracking\TrackedSosigData.cs" />
     <Compile Include="src\scripts\H3MPWristMenuSection.cs" />
     <Compile Include="src\Mod.cs" />
+    <Compile Include="src\SideModFeatures.cs" />
     <Compile Include="src\networking\Server.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="src\patches\ActionPatches.cs" />
