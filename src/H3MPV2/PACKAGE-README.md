@@ -8,7 +8,7 @@ synchronization and optional challenge-based direct-IP join-password support.
 
 1. Select the H3VR profile in r2modman.
 2. Ensure the profile has the H3VR BepInEx pack installed.
-3. Use **Settings → Import local mod** and select `H3MPV2-2.2.1.zip`.
+3. Use **Settings → Import local mod** and select `H3MPV2-2.2.3.zip`.
 4. Do not install a second H3MP package in this profile; it would duplicate H3MP's plugin ID.
 5. Launch H3VR through r2modman.
 
@@ -23,9 +23,19 @@ JoinPassword = your-server-password
 ```
 
 Use the same high-entropy value as the server's `JoinPassword` (at least 16 UTF-8 bytes). Secure
-TCP and UDP are required by default; the package proves the challenge, negotiates transport-specific
-authenticated encryption, and applies replay protection. The initial Welcome and challenge proof
-precede encryption; gameplay packets are protected after successful negotiation.
+TCP and UDP are required by default. Certificate-validated TLS protects the full game TCP connection,
+including the Welcome and challenge proof; the package then negotiates transport-specific
+authenticated encryption and replay protection. For self-signed certificates, set the verified
+SHA-256 fingerprint in `[Transport] ServerCertificateSha256`. Do not disable `RequireGameTls` on
+public networks.
+
+The package requires a PKCS#12 certificate on the server. With a normal CA-issued certificate,
+clients validate its chain and server name. A self-signed certificate must be pinned out-of-band.
+If validation fails without a configured pin, the client displays the certificate subject, validation
+errors, and fingerprint. **Connect anyway** accepts it for that connection only; **Cancel** or a
+60-second timeout rejects it. A configured fingerprint mismatch cannot be overridden.
+Index-server TLS is enabled by default; disabling it exposes the browser password hash to network
+observers.
 
 For laser synchronization through the dedicated server, enable its experimental
 `PassthroughRelay` option and only connect trusted clients.
@@ -39,3 +49,8 @@ laser/password extension. Both are installed by one r2modman package, but remain
 
 The extension was compiled against the installed H3VR managed assemblies. This Linux environment
 cannot launch the Windows game, so plugin loading and in-game behavior have not been verified here.
+# H3MP 2.3.0 side-mod features
+
+This package includes reconnect tokens, party membership, room chat, player votes,
+server-authoritative run summaries, profiles, leaderboards, loadouts, TNH overlays,
+dynamic settings, session pause/reset, and administrative kick/ban hooks.

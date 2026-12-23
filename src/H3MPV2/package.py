@@ -33,6 +33,11 @@ parser.add_argument(
     help="path to the original H3MP.dll (or set H3MP_ORIGINAL_ASSEMBLY)",
 )
 parser.add_argument(
+    "--side-mod-dll",
+    default=os.environ.get("H3MP_SIDE_MOD_ASSEMBLY"),
+    help="path to the rebuilt H3MPV2 side-mod DLL",
+)
+parser.add_argument(
     "--open-nat-dll",
     default=str(Path.home() / ".nuget/packages/open.nat/2.1.0/lib/net35/Open.Nat.dll"),
 )
@@ -41,6 +46,7 @@ args = parser.parse_args()
 project = Path(__file__).resolve().parent
 repo = project.parents[1]
 original_h3mp = Path(args.h3mp_dll) if args.h3mp_dll else None
+side_mod = Path(args.side_mod_dll) if args.side_mod_dll else project / "bin/Release/H3MP.dll"
 laser_sync = repo / "src/H3MP.LaserSync/bin/Release/net35/H3MP.LaserSync.dll"
 open_nat = Path(args.open_nat_dll)
 threading = open_nat.with_name("System.Threading.dll")
@@ -48,7 +54,7 @@ manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
 output = repo / "artifacts" / (manifest["name"] + "-" + manifest["version_number"] + ".zip")
 
 for label, path in (
-    ("original H3MP assembly", original_h3mp),
+    ("rebuilt H3MP side-mod assembly", side_mod),
     ("built H3MP laser/password extension", laser_sync),
     ("Open.NAT dependency", open_nat),
     ("System.Threading dependency", threading),
@@ -62,7 +68,7 @@ with ZipFile(output, "w", ZIP_DEFLATED) as package:
     package.write(project / "PACKAGE-README.md", "README.md")
     package.write(project / "LICENSE.md", "LICENSE.md")
     package.writestr("icon.png", icon_png())
-    package.write(original_h3mp, "BepInEx/plugins/H3MP/H3MP.dll")
+    package.write(side_mod, "BepInEx/plugins/H3MP/H3MP.dll")
     package.write(laser_sync, "BepInEx/plugins/H3MP/H3MP.LaserSync.dll")
     package.write(open_nat, "BepInEx/plugins/H3MP/Open.Nat.dll")
     package.write(threading, "BepInEx/plugins/H3MP/System.Threading.dll")

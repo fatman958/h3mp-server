@@ -43,7 +43,7 @@ namespace H3MP
         // BepinEx
         public const string pluginGuid = "VIP.TommySoucy.H3MP";
         public const string pluginName = "H3MPV2";
-        public const string pluginVersion = "2.2.1";
+        public const string pluginVersion = "2.2.3";
 
         // Assets
         public static JObject config;
@@ -295,6 +295,7 @@ namespace H3MP
             modInstance = this;
 
             Init();
+            SideModFeatures.Initialize();
         }
 
         public static void Reset()
@@ -1010,6 +1011,10 @@ namespace H3MP
                 config["MaxClientCount"] = 5;
                 config["Username"] = "Default Username";
                 config["JoinPassword"] = "";
+                config["RequireGameTls"] = true;
+                config["RequireIndexTls"] = true;
+                config["ServerTlsName"] = "";
+                config["ServerCertificateSha256"] = "";
                 config["TickRate"] = 20;
                 config["ServerName"] = "Default Server Name";
                 JArray ISList = new JArray();
