@@ -1,5 +1,5 @@
 {
-  "_comment": "H3MP Dedicated Server Pterodactyl egg. Pinned-source installs require an explicit SHA-256 checksum.",
+  "_comment": "H3MP Dedicated Server Pterodactyl egg. Secure game TCP requires a PKCS#12 certificate.",
   "meta": {
     "version": "PTDL_v2",
     "update_url": null
@@ -69,10 +69,30 @@
       "field_type": "text"
     },
     {
+      "name": "Game TLS certificate path",
+      "description": "Path to an uploaded PKCS#12 (.pfx/.p12) server certificate with private key, relative to the server directory.",
+      "env_variable": "GAME_TLS_CERTIFICATE_PATH",
+      "default_value": "game-server.pfx",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Game TLS certificate password",
+      "description": "Password for the uploaded PKCS#12 certificate. Store it as a secret and do not share it.",
+      "env_variable": "GAME_TLS_CERTIFICATE_PASSWORD",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:1024",
+      "field_type": "text"
+    },
+    {
       "name": "Server source ZIP URL",
-      "description": "Direct HTTPS source ZIP URL. Must pin a tagged or commit archive; mutable branch URLs are rejected.",
+      "description": "Direct HTTPS source ZIP URL for a revision that supports the configured secure game TCP/TLS protocol. Pin a commit archive; mutable branch URLs are rejected.",
       "env_variable": "SOURCE_URL",
-      "default_value": "https://github.com/fatman958/h3mp-server/archive/5a876d9dbfcd82ee35b11ff44622c6b147d9f649.zip",
+      "default_value": "",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|url",
@@ -132,7 +152,7 @@
       "name": "List on H3MP server browser",
       "description": "Register with the H3MP public index server. Password protection applies to browser joins; direct-IP joins bypass the index server.",
       "env_variable": "INDEX_SERVER_ENABLED",
-      "default_value": "false",
+      "default_value": "0",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|boolean",
@@ -176,6 +196,46 @@
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "Feature data file",
+      "description": "Persistent JSON file for profiles, loadouts, and run summaries.",
+      "env_variable": "FEATURE_DATA_FILE",
+      "default_value": "feature-data.json",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Feature protocol version",
+      "description": "Side-mod feature protocol version; must match the installed H3MPV2 package.",
+      "env_variable": "FEATURE_PROTOCOL_VERSION",
+      "default_value": "2.3",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:32|regex:/^[0-9.]+$/",
+      "field_type": "text"
+    },
+    {
+      "name": "Minimum side-mod version",
+      "description": "Minimum H3MPV2 side-mod version allowed to use feature packets.",
+      "env_variable": "MINIMUM_SIDE_MOD_VERSION",
+      "default_value": "2.3.0",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:32|regex:/^[0-9.]+$/",
+      "field_type": "text"
+    },
+    {
+      "name": "Reconnect grace seconds",
+      "description": "How long reconnect records remain valid after a disconnect.",
+      "env_variable": "RECONNECT_GRACE_SECONDS",
+      "default_value": "300",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|min:30|max:3600",
       "field_type": "text"
     }
   ]

@@ -27,16 +27,29 @@ and packet metadata; packet-body hex remains disabled unless `LogPacketPayloads`
 The egg disables the stdin admin console; use the panel to stop/restart the server and edit
 `bans.txt` for persistent bans.
 
-The installer requires `SOURCE_SHA256` and rejects mutable branch URLs. Use a commit-SHA or release-tag
-archive and verify its downloaded ZIP checksum before installing.
+The installer requires both `SOURCE_URL` and `SOURCE_SHA256` and rejects mutable branch URLs. Set
+`SOURCE_URL` to a commit archive that includes the server-side game TLS support required by secure
+TCP, then provide that exact archive's SHA-256 checksum. The egg intentionally has no source URL
+default so it cannot silently build a known TLS-incompatible server revision.
 
 Secure TCP and UDP are required by default. Set **Join password** to a unique, high-entropy secret
-of at least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. The server refuses
-to start without it. Keep both **Require secure TCP** and **Require secure UDP** enabled. Disabling
-either permits insecure legacy traffic on that transport; disabling both restores plaintext TCP
-and raw UDP, including its endpoint-claim race.
+of at least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. Upload a PKCS#12
+certificate containing the server certificate and private key (default filename `game-server.pfx`)
+to the server directory, then set **Game TLS certificate password**. The certificate must be valid
+for the hostname or IP clients use. For a self-signed certificate, verify the SHA-256 fingerprint
+printed at server startup with the operator and configure it in each client's
+`[Transport] ServerCertificateSha256` setting. Keep both **Require secure TCP** and
+**Require secure UDP** enabled. Disabling either permits insecure legacy traffic on that transport;
+disabling both restores plaintext TCP and raw UDP, including its endpoint-claim race.
+
+The client uses TLS for the complete game TCP session, including Welcome and password challenge
+messages. Keep `Transport.RequireGameTls` enabled. The index-server TLS option is separate; only set
+**Allow legacy plaintext index connection** for a known index server that does not support TLS.
 Index-server connections use TLS by default; only set **Allow legacy plaintext index connection**
 to `true` for an explicitly known legacy server.
+
+The optional metrics HTTP endpoint has no authentication. It is disabled by default and binds to
+loopback by default; keep it private or restrict remote access with a firewall or authenticated proxy.
 
 The startup server-name variable accepts letters, numbers, underscores, periods, and hyphens (no
 spaces), because Pterodactyl's startup command is shell-split.
