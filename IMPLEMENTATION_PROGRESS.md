@@ -6,7 +6,7 @@ Statuses describe verified implementation, not feature ideas.
 ## Baseline
 
 - Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
-- H3MP.SelfTest passes 332/332 and H3MP.LaserSyncTest passes 29/29.
+- H3MP.SelfTest passes 358/358 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 
@@ -37,6 +37,7 @@ Statuses describe verified implementation, not feature ideas.
 | TNH initializer election | COMPLETED | First request wins; duplicate and wrong initializer rejected | 199/199 self-tests |
 | TNH crate health/token/loot | COMPLETED | Relay tracked-ID crate health, token, loot, damage, and destroy packets without passthrough | 210/210 self-tests |
 | TNH Sosig kill/system-node/challenge | PARTIAL | System node/challenge and Sosig kill handlers exist; crate integration and real H3VR remain | Emulator/socket tests |
+| Side-mod reconnect and lobby features | COMPLETED | Reconnect tokens, parties, room chat, votes, run summaries, profiles, leaderboards, loadouts, overlays, dynamic settings, pause/reset, and moderator hooks | 358/358 self-tests |
 | TNH score/statistics persistence | BLOCKED | Mod sends no persistent run-result protocol or database contract | Protocol addition requires mod decision |
 | Real H3VR TNH gameplay | BLOCKED | Requires actual H3VR client, Unity, and VR testing | Manual |
 
