@@ -1170,6 +1170,84 @@ try
         Check((await A.Drain(A.Tcp, 150)).Count == 0,
               "unknown TNH instances and duplicate state are rejected safely");
     }
+
+    // ------------------------------------------------------------------------------------------
+    Section("Side-mod feature protocol");
+    {
+        int featureInstance = await OnLoop(server, () => server.TNHSessions.Keys.First());
+        foreach (string handler in new[]
+        {
+            "h3mp.feature.protocol",
+            "h3mp.feature.chat",
+            "h3mp.feature.run.submit",
+            "h3mp.feature.profile.request",
+            "h3mp.feature.profile",
+            "h3mp.feature.leaderboard.request",
+            "h3mp.feature.leaderboard",
+            "h3mp.feature.party.invite",
+            "h3mp.feature.party.accept",
+            "h3mp.feature.party",
+            "h3mp.feature.overlay.request",
+            "h3mp.feature.overlay",
+            "h3mp.feature.dynamic.settings",
+            "h3mp.feature.session.pause",
+            "h3mp.feature.session.reset",
+            "h3mp.feature.loadout.save",
+            "h3mp.feature.loadout.request",
+            "h3mp.feature.loadout"
+        })
+        {
+            await A.SendTcp(new W(ClientPackets.registerCustomPacketType).S(handler).Framed());
+            var registration = await A.ExpectTcp(ServerPackets.registerCustomPacketType);
+            Check(registration.S() == handler,
+                  $"side-mod feature handler '{handler}' is registered");
+            await B.ExpectTcp(ServerPackets.registerCustomPacketType);
+        }
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.protocol").S("2.3.0").S("2.3").Framed());
+        var protocol = await TestClient.Next(A.Tcp, 1000);
+        Check(protocol is { } && protocol.Value.id < -1,
+              "side-mod protocol negotiation returns a custom response");
+        if (protocol is { } protocolResponse)
+        {
+            var r = new R(protocolResponse.body);
+            Check(r.B() && r.S() == "2.3",
+                  "side-mod protocol negotiation accepts the matching version");
+        }
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.chat").S("hold the line").Framed());
+        var chatA = await TestClient.Next(A.Tcp, 1000);
+        var chatB = await TestClient.Next(B.Tcp, 1000);
+        Check(chatA is null && chatB is { },
+              "room chat is broadcast to peers without echoing to the sender");
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.run.submit")
+            .S("run-1").I(featureInstance).I(12).I(1).I(3).I(25).L(900000).B(true).Framed());
+        var run = await TestClient.Next(A.Tcp, 1000);
+        Check(run is { } && run.Value.id < -1,
+              "server-authoritative run summary is accepted");
+        await A.SendTcp(new W(-1).S("h3mp.feature.run.submit")
+            .S("run-1").I(featureInstance).I(12).I(1).I(3).I(25).L(900000).B(true).Framed());
+        var duplicate = await TestClient.Next(A.Tcp, 1000);
+        Check(duplicate is { } && duplicate.Value.id < -1,
+              "duplicate run summaries receive a negative custom response");
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.profile.request").Framed());
+        var profile = await TestClient.Next(A.Tcp, 1000);
+        Check(profile is { } && profile.Value.id < -1,
+              "player profiles are available through the feature protocol");
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.overlay.request").I(featureInstance).Framed());
+        var overlay = await TestClient.Next(A.Tcp, 1000);
+        Check(overlay is { } && overlay.Value.id < -1,
+              "TNH overlay snapshots are available through the feature protocol");
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.session.pause").I(featureInstance).B(true).Framed());
+        var pausedOverlay = await TestClient.Next(A.Tcp, 1000);
+        Check(pausedOverlay is { } && pausedOverlay.Value.id < -1,
+              "TNH hosts can pause sessions through the feature protocol");
+        _ = await TestClient.Next(B.Tcp, 1000);
+    }
     await Task.Delay(200);   // let both UDP endpoints bind
 
     // ------------------------------------------------------------------------------------------
