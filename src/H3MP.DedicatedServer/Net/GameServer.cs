@@ -57,6 +57,7 @@ public sealed class GameServer
     private readonly Dictionary<int, long> _unhandled = new();
     private readonly Dictionary<int, long> _passthrough = new();
     private readonly Dictionary<int, long> _controllerRouted = new();
+    internal FeatureService Features { get; }
     private readonly Dictionary<int, long> _trackedRoomRouted = new();
     private readonly Dictionary<string, long> _udpDrops = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _nextUdpDropLogMsByReason = new(StringComparer.Ordinal);
@@ -152,6 +153,7 @@ public sealed class GameServer
         if (!string.IsNullOrEmpty(Bans.LoadError))
             Log.Warn($"Could not load ban file \"{Logger.Clean(config.BanFile)}\": {Bans.LoadError}");
         _slots = new ClientConnection?[config.MaxClientCount + 1];
+        Features = new FeatureService(this);
     }
 
     internal void LogOutgoingPacket(ClientConnection connection, int id, ReadOnlySpan<byte> payload)
@@ -898,11 +900,12 @@ public sealed class GameServer
 
         int index;
         int wireId;
+        string? handlerID = null;
         if (id == -1)
         {
             // Named custom packet: [string handlerID][payload].
             if (p.UnreadLength < 4) return false;
-            string handlerID = p.ReadString();
+            handlerID = p.ReadString();
             if (handlerID.Length > 256) return false;
             if (!_customPacketTypes.TryGetValue(handlerID, out index)) return false;
             wireId = index * -1 - 2;
@@ -911,12 +914,22 @@ public sealed class GameServer
         {
             // Indexed custom packet: id <= -2, index = id * -1 - 2.
             index = id * -1 - 2;
-            if (!_customPacketTypeByIndex.ContainsKey(index)) return false;
+            if (!_customPacketTypeByIndex.TryGetValue(index, out handlerID)) return false;
             wireId = id;
         }
+        if (handlerID is null) return false;
 
         _customPackets.TryGetValue(wireId, out long count);
         _customPackets[wireId] = count + 1;
+
+        try
+        {
+            if (Features.TryHandle(conn, handlerID, p)) return true;
+        }
+        catch (ProtocolException ex)
+        {
+            Log.Warn($"Malformed feature packet {Logger.Clean(handlerID)} from client {conn.Id}: {ex.Message}");
+        }
 
         RelayCustomPacket(conn, wireId, p.PeekRemaining().ToArray());
         return true;
@@ -1668,17 +1681,19 @@ public sealed class GameServer
     internal void Disconnect(ClientConnection conn, string reason)
     {
         if (conn.Closed) return;
-        conn.Close();
-        if (_slots[conn.Id] == conn) _slots[conn.Id] = null;
-        ClearObjectSync(conn.Id);
-
         var p = conn.Player;
-        conn.Player = null;
         if (p == null)
         {
+            conn.Close();
+            if (_slots[conn.Id] == conn) _slots[conn.Id] = null;
             Log.Info($"Client {conn.Id} ({conn.Remote}) dropped before joining ({reason}).");
             return;
         }
+        Features.RecordReconnect(conn);
+        conn.Close();
+        if (_slots[conn.Id] == conn) _slots[conn.Id] = null;
+        ClearObjectSync(conn.Id);
+        conn.Player = null;
         Rooms.Remove(p.Scene, p.Instance, p.Id);
         ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
         RemoveFromTNHSessions(p.Id, conn.ConnectionIdentity);
@@ -1735,6 +1750,13 @@ public sealed class GameServer
 
     internal bool TryGetTNHSession(int instance, out TNHSession session)
         => _tnhSessions.TryGetValue(instance, out session!);
+
+    internal IEnumerable<int> GetTNHPlayers(int instance)
+    {
+        if (_tnhSessions.TryGetValue(instance, out var session))
+            return session.CurrentlyPlaying.ToArray();
+        return Array.Empty<int>();
+    }
 
     internal void SetSpectatorHost(int clientId, bool enabled)
     {

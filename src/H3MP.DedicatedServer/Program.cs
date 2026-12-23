@@ -122,6 +122,10 @@ if (Environment.GetEnvironmentVariable("TCP_ENCRYPTION_REQUIRED") is { } tcpEncr
     }
     config.TcpEncryptionRequired = required;
 }
+if (Environment.GetEnvironmentVariable("GAME_TLS_CERTIFICATE_PATH") is { } gameTlsCertificatePath)
+    config.GameTlsCertificatePath = gameTlsCertificatePath;
+if (Environment.GetEnvironmentVariable("GAME_TLS_CERTIFICATE_PASSWORD") is { } gameTlsCertificatePassword)
+    config.GameTlsCertificatePassword = gameTlsCertificatePassword;
 if (Environment.GetEnvironmentVariable("INDEX_SERVER_TLS_ENABLED") is { } tlsEnabled)
 {
     if (!bool.TryParse(tlsEnabled, out bool enabled))
@@ -141,6 +145,21 @@ if (Environment.GetEnvironmentVariable("INDEX_SERVER_ALLOW_PLAINTEXT") is { } al
         return 2;
     }
     config.IndexServerAllowPlaintext = enabled;
+}
+if (Environment.GetEnvironmentVariable("FEATURE_DATA_FILE") is { } featureDataFile)
+    config.FeatureDataFile = featureDataFile;
+if (Environment.GetEnvironmentVariable("FEATURE_PROTOCOL_VERSION") is { } featureProtocolVersion)
+    config.FeatureProtocolVersion = featureProtocolVersion;
+if (Environment.GetEnvironmentVariable("MINIMUM_SIDE_MOD_VERSION") is { } minimumSideModVersion)
+    config.MinimumSideModVersion = minimumSideModVersion;
+if (Environment.GetEnvironmentVariable("RECONNECT_GRACE_SECONDS") is { } reconnectGraceSeconds)
+{
+    if (!int.TryParse(reconnectGraceSeconds, out int parsedReconnectGraceSeconds))
+    {
+        Console.Error.WriteLine("RECONNECT_GRACE_SECONDS must be an integer.");
+        return 2;
+    }
+    config.ReconnectGraceSeconds = parsedReconnectGraceSeconds;
 }
 if (port != null) config.Port = port.Value;
 if (maxClients != null) config.MaxClientCount = maxClients.Value;

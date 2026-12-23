@@ -37,13 +37,22 @@ public sealed class ObjectRegistry
         if (!_objects.TryGetValue(trackedId, out var entry)) return;
 
         byte[] body = (byte[])entry.LastPacket.Clone();
+        if (body.Length < 12) return;
         var packet = Protocol.Packet.Parse(body);
-        _ = packet.ReadInt();
-        _ = packet.ReadString();
-        _ = packet.ReadInt();
-        int controllerOffset = body.Length - packet.UnreadLength;
-        _ = packet.ReadInt();
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(controllerOffset), controller);
+        try
+        {
+            _ = packet.ReadInt();
+            _ = packet.ReadString();
+            _ = packet.ReadInt();
+            if (packet.UnreadLength < 4) return;
+            int controllerOffset = body.Length - packet.UnreadLength;
+            _ = packet.ReadInt();
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(controllerOffset), controller);
+        }
+        catch (H3MP.DedicatedServer.Protocol.ProtocolException)
+        {
+            return;
+        }
         Update(trackedId, controller, entry.Scene, entry.Instance, entry.PacketId, body);
     }
 

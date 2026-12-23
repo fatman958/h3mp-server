@@ -91,6 +91,15 @@ public sealed class ServerConfig
     /// <summary>Only for legacy index servers that do not support TLS. Never enable in public deployments.</summary>
     public bool IndexServerAllowPlaintext { get; set; }
 
+    /// <summary>JSON file used for persistent profiles, run summaries, parties, and loadouts.</summary>
+    public string? FeatureDataFile { get; set; } = "feature-data.json";
+    /// <summary>Protocol version advertised to H3MP side-mod clients.</summary>
+    public string FeatureProtocolVersion { get; set; } = "2.3";
+    /// <summary>Minimum side-mod version accepted for feature packets.</summary>
+    public string MinimumSideModVersion { get; set; } = "2.3.0";
+    /// <summary>Maximum seconds a reconnect record remains valid.</summary>
+    public int ReconnectGraceSeconds { get; set; } = 300;
+
     /// <summary>
     /// EXPERIMENTAL stopgap. Unhandled client packets are forwarded unparsed to other players in the
     /// sender's scene+instance when their name matches a ServerPackets entry.
@@ -152,6 +161,10 @@ public sealed class ServerConfig
         IndexServerPort = Math.Clamp(IndexServerPort, 1, 65535);
         MetricsPort = Math.Clamp(MetricsPort, 0, 65535);
         if (string.IsNullOrWhiteSpace(MetricsListenAddress)) MetricsListenAddress = "127.0.0.1";
+        if (string.IsNullOrWhiteSpace(FeatureDataFile)) FeatureDataFile = null;
+        if (string.IsNullOrWhiteSpace(FeatureProtocolVersion)) FeatureProtocolVersion = "2.3";
+        if (string.IsNullOrWhiteSpace(MinimumSideModVersion)) MinimumSideModVersion = "2.3.0";
+        ReconnectGraceSeconds = Math.Clamp(ReconnectGraceSeconds, 30, 3600);
         MaxPacketBytes = Math.Clamp(MaxPacketBytes, 1024, 64 * 1024 * 1024);
         MaxTrackedObjects = Math.Clamp(MaxTrackedObjects, 1, 1_000_000);
         MaxObjectCacheBytes = Math.Clamp(MaxObjectCacheBytes, 1024 * 1024, 1024L * 1024 * 1024);
