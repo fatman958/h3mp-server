@@ -20,10 +20,10 @@ dotnet build src/H3MP.LaserSync -c Release \
   -p:H3mpAssemblyPath="/path/to/original/H3MP.dll" \
   -p:BepInExCoreDir="/path/to/BepInEx/core"
 
-python3 src/H3MPV2/package.py --h3mp-dll "/path/to/original/H3MP.dll"
+python3 src/H3MPV2/package.py --side-mod-dll "/path/to/H3MP.dll"
 ```
 
-The package builder creates `artifacts/H3MPV2-2.2.1.zip` for r2modman's **Import local mod**
+The package builder creates `artifacts/H3MPV2-2.3.0.zip` for r2modman's **Import local mod**
 action. The package includes the original `H3MP.dll`, built `H3MP.LaserSync.dll`, Open.NAT runtime
 dependencies, and GPL license. Do not install a second H3MP package in the same profile.
 
@@ -33,7 +33,20 @@ The extension's optional password is configured in
 ```ini
 [Security]
 JoinPassword = your-server-password
+
+[Transport]
+RequireGameTls = true
+GameTlsName =
+ServerCertificateSha256 =
+RequireIndexTls = true
+IndexTlsName =
 ```
+
+Game TCP TLS is enabled by default and requires the dedicated server to have a PKCS#12 certificate.
+Clients validate the certificate chain and hostname, or an exact SHA-256 fingerprint configured
+out-of-band for self-signed certificates. Keep `RequireGameTls` and `RequireIndexTls` enabled except
+for explicitly trusted legacy endpoints. The full-source client's `Config.json` supports equivalent
+`RequireGameTls`, `RequireIndexTls`, `ServerTlsName`, and `ServerCertificateSha256` keys.
 
 The game assemblies and BepInEx core are compile-time references and are not bundled. The Windows
 H3VR runtime cannot be launched from this Linux build environment, so in-game loading and behavior

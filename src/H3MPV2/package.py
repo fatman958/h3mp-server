@@ -28,11 +28,6 @@ def icon_png():
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
-    "--h3mp-dll",
-    default=os.environ.get("H3MP_ORIGINAL_ASSEMBLY"),
-    help="path to the original H3MP.dll (or set H3MP_ORIGINAL_ASSEMBLY)",
-)
-parser.add_argument(
     "--side-mod-dll",
     default=os.environ.get("H3MP_SIDE_MOD_ASSEMBLY"),
     help="path to the rebuilt H3MPV2 side-mod DLL",
@@ -45,7 +40,6 @@ args = parser.parse_args()
 
 project = Path(__file__).resolve().parent
 repo = project.parents[1]
-original_h3mp = Path(args.h3mp_dll) if args.h3mp_dll else None
 side_mod = Path(args.side_mod_dll) if args.side_mod_dll else project / "bin/Release/H3MP.dll"
 laser_sync = repo / "src/H3MP.LaserSync/bin/Release/net35/H3MP.LaserSync.dll"
 open_nat = Path(args.open_nat_dll)
@@ -60,7 +54,7 @@ for label, path in (
     ("System.Threading dependency", threading),
 ):
     if path is None or not path.is_file():
-        raise SystemExit(f"Missing {label}: {path or 'pass --h3mp-dll'}")
+        raise SystemExit(f"Missing {label}: {path or 'pass --side-mod-dll'}")
 
 output.parent.mkdir(parents=True, exist_ok=True)
 with ZipFile(output, "w", ZIP_DEFLATED) as package:

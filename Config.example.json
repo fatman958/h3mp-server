@@ -48,5 +48,10 @@
   "IndexServerAllowPlaintext": false,
   "PassthroughRelay": false,
   "MetricsPort": 0,
-  "MetricsListenAddress": "127.0.0.1"
+  "MetricsListenAddress": "127.0.0.1",
+  "FeatureDataFile": "feature-data.json",
+  "FeatureProtocolVersion": "2.3",
+  "MinimumSideModVersion": "2.3.0",
+  "ReconnectGraceSeconds": 300,
+  "AdminPlayerIds": []
 }

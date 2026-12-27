@@ -23,3 +23,9 @@ jobs:
         run: dotnet run --project tests/H3MP.LaserSyncTest -c Release --no-build
       - name: Server self-tests
         run: dotnet run --project tests/H3MP.SelfTest -c Release --no-build
+      - name: Validate side-mod package source
+        run: |
+          python3 -m py_compile src/H3MPV2/package.py
+          python3 -m json.tool src/H3MPV2/manifest.json >/dev/null
+          python3 -m json.tool deploy/pterodactyl/egg-h3mp-dedicated.json >/dev/null
+          grep -q 'SideModFeatures.cs' src/H3MPV2/H3MP.csproj

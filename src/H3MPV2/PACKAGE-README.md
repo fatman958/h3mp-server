@@ -8,7 +8,7 @@ synchronization and optional challenge-based direct-IP join-password support.
 
 1. Select the H3VR profile in r2modman.
 2. Ensure the profile has the H3VR BepInEx pack installed.
-3. Use **Settings → Import local mod** and select `H3MPV2-2.2.3.zip`.
+3. Use **Settings → Import local mod** and select `H3MPV2-2.3.0.zip`.
 4. Do not install a second H3MP package in this profile; it would duplicate H3MP's plugin ID.
 5. Launch H3VR through r2modman.
 

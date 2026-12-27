@@ -152,7 +152,7 @@
       "name": "List on H3MP server browser",
       "description": "Register with the H3MP public index server. Password protection applies to browser joins; direct-IP joins bypass the index server.",
       "env_variable": "INDEX_SERVER_ENABLED",
-      "default_value": "0",
+      "default_value": "false",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|boolean",
@@ -236,6 +236,16 @@
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|integer|min:30|max:3600",
+      "field_type": "text"
+    },
+    {
+      "name": "Admin player IDs",
+      "description": "Comma-separated numeric player slots allowed to use server kick/ban feature commands.",
+      "env_variable": "ADMIN_PLAYER_IDS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:1024",
       "field_type": "text"
     }
   ]
