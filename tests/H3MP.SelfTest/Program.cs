@@ -573,7 +573,7 @@ try
         watcher.Dispose();
     }
 
-    var cfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024 };
+    var cfg = new ServerConfig { Port = 0, UdpEncryptionRequired = false, TcpEncryptionRequired = false, MaxClientCount = 4, MaxConnectionsPerIp = 0, MaxConnectsPerIpPerMinute = 0, BanFile = null, TickRate = 20, HandshakeTimeoutSeconds = 2, ServerName = "Test Server", PassthroughRelay = true, MaxTrackedObjects = 1, MaxObjectCacheBytes = 1024 * 1024, FeatureDataFile = null, AdminPlayerIds = new List<int> { 1 } };
     var server = new GameServer(cfg, log);
     server.Start();
     int port = server.Port;
@@ -1247,6 +1247,31 @@ try
         Check(pausedOverlay is { } && pausedOverlay.Value.id < -1,
               "TNH hosts can pause sessions through the feature protocol");
         _ = await TestClient.Next(B.Tcp, 1000);
+
+        await B.SendTcp(new W(-1).S("h3mp.feature.party.invite").I(A.Id).S("test party").Framed());
+        await B.SendTcp(new W(-1).S("h3mp.feature.admin.ban").I(A.Id).S("unauthorized").Framed());
+        await Task.Delay(100);
+        await B.SendTcp(new W(ClientPackets.ping).L(9901).Framed());
+        var pingResponse = await B.ExpectTcp(ServerPackets.ping);
+        Check(pingResponse.L() == 9901 &&
+              await OnLoop(server, () => server.Bans.Count == 0),
+              "party leaders cannot acquire server kick/ban authority");
+
+        await A.SendTcp(new W(-1).S("h3mp.feature.run.submit")
+            .S("run-overflow").I(featureInstance).I(int.MaxValue).I(1).I(1).I(1).L(1000).B(true).Framed());
+        var invalidRun = await TestClient.Next(A.Tcp, 1000);
+        Check(invalidRun is { } && invalidRun.Value.id < -1,
+              "run summaries reject impossible out-of-range statistics");
+
+        for (int i = 0; i < 80; i++)
+        {
+            await A.SendTcp(new W(ClientPackets.registerCustomPacketType).S($"test.feature.{i}").Framed());
+        }
+        await Task.Delay(100);
+        bool boundedRegistry = await OnLoop(server, () => server.RegisteredCustomPacketTypes.Count <= 64);
+        Check(boundedRegistry, "custom packet registration is globally bounded");
+        await A.Drain(A.Tcp, 100);
+        await B.Drain(B.Tcp, 100);
     }
     await Task.Delay(200);   // let both UDP endpoints bind
 
