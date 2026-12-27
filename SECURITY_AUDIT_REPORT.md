@@ -23,3 +23,17 @@ Dedicated host authority used a reusable numeric slot ID. Host state now also st
 **Affected:** `src/H3MP.DedicatedServer/Handlers/ClientHandlers.cs`
 
 Shatterable crate packets were relayed using only a nonnegative tracked ID. The relay now requires a registered object controlled by the sender in the sender's scene and instance.
+
+## Full audit remediation status
+
+- Party leadership no longer grants kick/ban authority.
+- Server kick/ban authority requires explicit `AdminPlayerIds`.
+- Pterodactyl `INDEX_SERVER_ENABLED` accepts `true/false` and `1/0`; egg default is `false`.
+- Run summaries now reject impossible values and persist saturating totals.
+- Feature identities use per-connection UUIDs instead of reusable numeric slots.
+- Loadouts and run dedupe state are bounded.
+- Custom packet registration is capped at 64 entries.
+- Side-mod manifest, assembly, package script, and README are aligned to version 2.3.0.
+- CI validates package source and egg/manifest JSON.
+- Privacy and retention guidance was added.
+- Real H3VR/Unity/Pterodactyl live verification remains manual.

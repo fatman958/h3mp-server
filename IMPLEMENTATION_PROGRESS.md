@@ -6,7 +6,7 @@ Statuses describe verified implementation, not feature ideas.
 ## Baseline
 
 - Dedicated server .NET 8 Release build passes with 0 warnings and 0 errors.
-- H3MP.SelfTest passes 358/358 and H3MP.LaserSyncTest passes 29/29.
+- H3MP.SelfTest passes 361/361 and H3MP.LaserSyncTest passes 29/29.
 - H3MP 1.14.1 client enum names and IDs match.
 - Real H3VR/VR gameplay remains a manual verification requirement.
 

@@ -3,6 +3,7 @@
 ## Automated verification
 
 - H3MP.SelfTest: 332/332 checks passed.
+- H3MP.SelfTest: 361/361 checks passed after full audit remediation.
 - H3MP.LaserSyncTest: 29/29 checks passed.
 - H3MPV2 Release solution build: succeeded with 0 warnings and 0 errors.
 
