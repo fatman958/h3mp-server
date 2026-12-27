@@ -99,6 +99,8 @@ public sealed class ServerConfig
     public string MinimumSideModVersion { get; set; } = "2.3.0";
     /// <summary>Maximum seconds a reconnect record remains valid.</summary>
     public int ReconnectGraceSeconds { get; set; } = 300;
+    /// <summary>Numeric player slots granted server-administration authority.</summary>
+    public List<int> AdminPlayerIds { get; set; } = new();
 
     /// <summary>
     /// EXPERIMENTAL stopgap. Unhandled client packets are forwarded unparsed to other players in the
@@ -165,6 +167,8 @@ public sealed class ServerConfig
         if (string.IsNullOrWhiteSpace(FeatureProtocolVersion)) FeatureProtocolVersion = "2.3";
         if (string.IsNullOrWhiteSpace(MinimumSideModVersion)) MinimumSideModVersion = "2.3.0";
         ReconnectGraceSeconds = Math.Clamp(ReconnectGraceSeconds, 30, 3600);
+        AdminPlayerIds ??= new List<int>();
+        AdminPlayerIds = AdminPlayerIds.Where(id => id >= 1).Distinct().ToList();
         MaxPacketBytes = Math.Clamp(MaxPacketBytes, 1024, 64 * 1024 * 1024);
         MaxTrackedObjects = Math.Clamp(MaxTrackedObjects, 1, 1_000_000);
         MaxObjectCacheBytes = Math.Clamp(MaxObjectCacheBytes, 1024 * 1024, 1024L * 1024 * 1024);

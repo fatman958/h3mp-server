@@ -73,9 +73,13 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or J
 }
 if (Environment.GetEnvironmentVariable("INDEX_SERVER_ENABLED") is { } indexEnabled)
 {
-    if (!bool.TryParse(indexEnabled, out bool enabled))
+    indexEnabled = indexEnabled.Trim();
+    bool enabled;
+    if (!bool.TryParse(indexEnabled, out enabled) &&
+        !(indexEnabled == "1" && (enabled = true)) &&
+        !(indexEnabled == "0" && (enabled = false)))
     {
-        Console.Error.WriteLine("INDEX_SERVER_ENABLED must be true or false.");
+        Console.Error.WriteLine("INDEX_SERVER_ENABLED must be true/false or 1/0.");
         return 2;
     }
     config.IndexServerEnabled = enabled;
@@ -161,6 +165,12 @@ if (Environment.GetEnvironmentVariable("RECONNECT_GRACE_SECONDS") is { } reconne
     }
     config.ReconnectGraceSeconds = parsedReconnectGraceSeconds;
 }
+if (Environment.GetEnvironmentVariable("ADMIN_PLAYER_IDS") is { } adminPlayerIds)
+{
+    config.AdminPlayerIds = adminPlayerIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(value => int.TryParse(value, out int id) ? id : -1)
+        .Where(id => id > 0).Distinct().ToList();
+}
 if (port != null) config.Port = port.Value;
 if (maxClients != null) config.MaxClientCount = maxClients.Value;
 if (tickRate != null) config.TickRate = tickRate.Value;
@@ -187,6 +197,8 @@ if (!string.IsNullOrWhiteSpace(config.LogFile))
     }
 }
 log.Info(configPath != null ? $"Loaded config from {configPath}" : "No Config.json found, using defaults.");
+if (config.PassthroughRelay)
+    log.Warn("PassthroughRelay is enabled. Unvalidated client packets may be relayed to players.");
 
 var server = new GameServer(config, log);
 try { server.Start(); }

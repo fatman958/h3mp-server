@@ -7,13 +7,13 @@ public sealed class FeatureService
 {
     public sealed class Profile
     {
-        public int Kills { get; set; }
-        public int Deaths { get; set; }
-        public int Holds { get; set; }
-        public int Tokens { get; set; }
-        public int CompletedRuns { get; set; }
-        public int FailedRuns { get; set; }
-        public int BestScore { get; set; }
+        public long Kills { get; set; }
+        public long Deaths { get; set; }
+        public long Holds { get; set; }
+        public long Tokens { get; set; }
+        public long CompletedRuns { get; set; }
+        public long FailedRuns { get; set; }
+        public long BestScore { get; set; }
     }
 
     public sealed class RunSummary
@@ -53,13 +53,14 @@ public sealed class FeatureService
         public int PlayerId { get; set; }
         public int Instance { get; set; }
         public string Scene { get; set; } = "";
+        public string FeatureIdentity { get; set; } = "";
         public long ExpiresAtUnixMs { get; set; }
     }
 
     private sealed class Data
     {
-        public Dictionary<int, Profile> Profiles { get; set; } = new();
-        public Dictionary<int, Dictionary<string, string>> Loadouts { get; set; } = new();
+        public Dictionary<string, Profile> Profiles { get; set; } = new();
+        public Dictionary<string, Dictionary<string, string>> Loadouts { get; set; } = new();
         public List<RunSummary> Runs { get; set; } = new();
     }
 
@@ -68,6 +69,7 @@ public sealed class FeatureService
     private readonly Dictionary<int, Party> _parties = new();
     private readonly Dictionary<int, Vote> _votes = new();
     private readonly Dictionary<string, ReconnectRecord> _reconnects = new();
+    private readonly Dictionary<Guid, string> _featureIdentityByConnection = new();
     private readonly Dictionary<int, DynamicSettings> _dynamicSettings = new();
     private readonly HashSet<int> _pausedInstances = new();
     private readonly HashSet<string> _submittedRunIds = new(StringComparer.Ordinal);
@@ -160,6 +162,15 @@ public sealed class FeatureService
         }
     }
 
+    private string FeatureIdentity(ClientConnection connection)
+    {
+        if (_featureIdentityByConnection.TryGetValue(connection.ConnectionIdentity, out string? identity))
+            return identity;
+        identity = Guid.NewGuid().ToString("N");
+        _featureIdentityByConnection[connection.ConnectionIdentity] = identity;
+        return identity;
+    }
+
     private void SendTo(ClientConnection connection, string handlerID, Packet packet)
     {
         if (_server.RegisteredCustomPacketTypes.TryGetValue(handlerID, out int index))
@@ -194,6 +205,7 @@ public sealed class FeatureService
             record.PlayerId == c.Id && record.Instance == instance &&
             record.ExpiresAtUnixMs >= now)
         {
+            _featureIdentityByConnection[c.ConnectionIdentity] = record.FeatureIdentity;
             Packet response = CreateResponse("h3mp.feature.reconnect");
             response.Write(true).Write(instance).Write(record.Scene);
             c.SendTcp(response.ToFramed());
@@ -217,6 +229,7 @@ public sealed class FeatureService
             PlayerId = connection.Id,
             Instance = connection.Player.Instance,
             Scene = connection.Player.Scene,
+            FeatureIdentity = FeatureIdentity(connection),
             ExpiresAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() +
                               _server.Config.ReconnectGraceSeconds * 1000L
         };
@@ -226,6 +239,25 @@ public sealed class FeatureService
             packet.Write(token).Write(connection.Player.Instance).Write(connection.Player.Scene);
             connection.SendTcp(packet.ToFramed());
         }
+    }
+
+    public void RemovePlayer(int playerId)
+    {
+        foreach (var party in _parties.Values.ToArray())
+        {
+            party.Members.Remove(playerId);
+            if (party.Members.Count == 0)
+            {
+                _parties.Remove(party.Id);
+            }
+            else if (party.Leader == playerId)
+            {
+                party.Leader = party.Members[0];
+                BroadcastParty(party);
+            }
+        }
+        foreach (var vote in _votes.Values)
+            vote.Responses.Remove(playerId);
     }
 
     private bool HandlePartyInvite(ClientConnection c, Packet p)
@@ -340,7 +372,9 @@ public sealed class FeatureService
         long durationMs = p.ReadLong();
         bool completed = p.ReadBool();
         if (p.UnreadLength != 0) return Reject(c, "h3mp.feature.run.submit", "malformed run summary");
-        if (kills < 0 || deaths < 0 || holds < 0 || tokens < 0 || durationMs < 0)
+        if (kills is < 0 or > 10_000 || deaths is < 0 or > 10_000 ||
+            holds is < 0 or > 100 || tokens is < 0 or > 1_000_000 ||
+            durationMs is < 0 or > 604_800_000)
             return Reject(c, "h3mp.feature.run.submit", "invalid run summary");
         if (_submittedRunIds.Contains(runId)) return Reject(c, "h3mp.feature.run.submit", "duplicate run summary");
         if (!_server.TryGetTNHSession(instance, out var session) ||
@@ -362,16 +396,23 @@ public sealed class FeatureService
             SubmittedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
         _data.Runs.Add(summary);
-        if (_data.Runs.Count > 10000) _data.Runs.RemoveRange(0, _data.Runs.Count - 10000);
-        var profile = _data.Profiles.GetValueOrDefault(c.Id) ?? new Profile();
-        profile.Kills += kills;
-        profile.Deaths += deaths;
-        profile.Holds += holds;
-        profile.Tokens += tokens;
-        if (completed) profile.CompletedRuns++; else profile.FailedRuns++;
-        int score = kills * 10 + holds * 100 + tokens * 5;
+        if (_data.Runs.Count > 10000)
+        {
+            var removed = _data.Runs.Take(_data.Runs.Count - 10000).Select(run => run.RunId).ToArray();
+            _data.Runs.RemoveRange(0, _data.Runs.Count - 10000);
+            foreach (string removedId in removed) _submittedRunIds.Remove(removedId);
+        }
+        string identity = FeatureIdentity(c);
+        var profile = _data.Profiles.GetValueOrDefault(identity) ?? new Profile();
+        profile.Kills = AddSaturate(profile.Kills, kills);
+        profile.Deaths = AddSaturate(profile.Deaths, deaths);
+        profile.Holds = AddSaturate(profile.Holds, holds);
+        profile.Tokens = AddSaturate(profile.Tokens, tokens);
+        if (completed) profile.CompletedRuns = AddSaturate(profile.CompletedRuns, 1);
+        else profile.FailedRuns = AddSaturate(profile.FailedRuns, 1);
+        long score = (long)kills * 10 + (long)holds * 100 + (long)tokens * 5;
         profile.BestScore = Math.Max(profile.BestScore, score);
-        _data.Profiles[c.Id] = profile;
+        _data.Profiles[identity] = profile;
         Save();
 
         Packet response = CreateResponse("h3mp.feature.run.submit");
@@ -383,7 +424,7 @@ public sealed class FeatureService
     private bool HandleProfileRequest(ClientConnection c, Packet p)
     {
         if (p.UnreadLength != 0) return Reject(c, "h3mp.feature.profile.request", "malformed profile request");
-        var profile = _data.Profiles.GetValueOrDefault(c.Id) ?? new Profile();
+        var profile = _data.Profiles.GetValueOrDefault(FeatureIdentity(c)) ?? new Profile();
         Packet response = CreateResponse("h3mp.feature.profile");
         response.Write(profile.Kills).Write(profile.Deaths).Write(profile.Holds).Write(profile.Tokens)
             .Write(profile.CompletedRuns).Write(profile.FailedRuns).Write(profile.BestScore);
@@ -401,7 +442,10 @@ public sealed class FeatureService
         Packet response = CreateResponse("h3mp.feature.leaderboard");
         response.Write(rows.Length);
         foreach (var row in rows)
-            response.Write(row.Key).Write(row.Value.BestScore).Write(row.Value.CompletedRuns);
+        {
+            int leaderboardId = StableIdentityHash(row.Key);
+            response.Write(leaderboardId).Write(row.Value.BestScore).Write(row.Value.CompletedRuns);
+        }
         c.SendTcp(response.ToFramed());
         return true;
     }
@@ -412,9 +456,15 @@ public sealed class FeatureService
         string encoded = ReadString(p, "loadout data", 16384);
         if (p.UnreadLength != 0) return Reject(c, "h3mp.feature.loadout.save", "malformed loadout");
         if (!TryConvertBase64(encoded, 16384)) return Reject(c, "h3mp.feature.loadout.save", "loadout data must be base64");
-        var loadouts = _data.Loadouts.GetValueOrDefault(c.Id) ?? new Dictionary<string, string>();
+        string identity = FeatureIdentity(c);
+        var loadouts = _data.Loadouts.GetValueOrDefault(identity) ?? new Dictionary<string, string>();
+        if (!loadouts.ContainsKey(name) && loadouts.Count >= 20)
+            return Reject(c, "h3mp.feature.loadout.save", "loadout limit reached");
+        long total = loadouts.Values.Sum(value => (long)value.Length) + encoded.Length;
+        if (total > 262144)
+            return Reject(c, "h3mp.feature.loadout.save", "loadout storage limit reached");
         loadouts[name] = encoded;
-        _data.Loadouts[c.Id] = loadouts;
+        _data.Loadouts[identity] = loadouts;
         Save();
         Packet response = CreateResponse("h3mp.feature.loadout.save");
         response.Write(true).Write(name);
@@ -425,7 +475,7 @@ public sealed class FeatureService
     private bool HandleLoadoutRequest(ClientConnection c, Packet p)
     {
         if (p.UnreadLength != 0) return Reject(c, "h3mp.feature.loadout.request", "malformed loadout request");
-        var loadouts = _data.Loadouts.GetValueOrDefault(c.Id) ?? new Dictionary<string, string>();
+        var loadouts = _data.Loadouts.GetValueOrDefault(FeatureIdentity(c)) ?? new Dictionary<string, string>();
         Packet response = CreateResponse("h3mp.feature.loadout");
         response.Write(loadouts.Count);
         foreach (var loadout in loadouts)
@@ -533,9 +583,7 @@ public sealed class FeatureService
 
     private bool IsServerAdmin(ClientConnection c)
     {
-        foreach (var party in _parties.Values)
-            if (party.Leader == c.Id) return true;
-        return false;
+        return _server.Config.AdminPlayerIds.Contains(c.Id);
     }
 
     private bool IsTNHHost(int playerId, int instance)
@@ -571,6 +619,24 @@ public sealed class FeatureService
         catch (FormatException)
         {
             return false;
+        }
+    }
+
+    private static long AddSaturate(long value, long increment)
+    {
+        const long limit = 9_000_000_000_000_000_000L;
+        if (value >= limit - increment) return limit;
+        return value + increment;
+    }
+
+    private static int StableIdentityHash(string value)
+    {
+        unchecked
+        {
+            uint hash = 2166136261;
+            foreach (char character in value)
+                hash = (hash ^ character) * 16777619;
+            return (int)(hash & 0x7fffffff);
         }
     }
 

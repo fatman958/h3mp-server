@@ -963,6 +963,7 @@ public sealed class GameServer
             newlyRegistered = false;
             return true;
         }
+        if (_customPacketTypes.Count >= 64) return false;
         index = _nextCustomPacketIndex++;
         _customPacketTypes[handlerID] = index;
         _customPacketTypeByIndex[index] = handlerID;
@@ -1659,6 +1660,7 @@ public sealed class GameServer
         string oldScene = p.Scene;
         int oldInstance = p.Instance;
         Rooms.Remove(p.Scene, p.Instance, p.Id);
+        Features.RemovePlayer(p.Id);
         ReleaseObjectsForClient(p.Id, p.Scene, p.Instance);
         if (p.Instance != instance)
         {
