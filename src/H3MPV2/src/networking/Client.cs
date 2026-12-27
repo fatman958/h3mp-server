@@ -5,7 +5,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Timers;
 using UnityEngine;
 
@@ -113,10 +117,14 @@ namespace H3MP.Networking
         {
             public TcpClient socket;
 
-            public NetworkStream stream;
+            public Stream stream;
             public Packet receivedData;
             public byte[] receiveBuffer;
+            public bool bypassCryptoForNextSend;
             internal readonly object sendLock = new object();
+            private readonly Queue<byte[]> pendingWrites = new Queue<byte[]>();
+            private long pendingWriteBytes;
+            private bool writeWorkerRunning;
 
             public void Connect()
             {
@@ -133,19 +141,65 @@ namespace H3MP.Networking
 
             public void ConnectCallback(IAsyncResult result)
             {
-                Mod.LogInfo("Got connect callback");
-                socket.EndConnect(result);
-
-                if (!socket.Connected)
+                try
                 {
-                    return;
+                    Mod.LogInfo("Got connect callback");
+                    socket.EndConnect(result);
+
+                    if (!socket.Connected) return;
+
+                    string joinPassword = Mod.config["JoinPassword"] == null
+                        ? ""
+                        : Mod.config["JoinPassword"].ToString();
+                    bool tlsRequired = joinPassword.Length > 0 || Mod.config["RequireGameTls"] == null ||
+                        !bool.TryParse(Mod.config["RequireGameTls"].ToString(), out bool configuredTls) ||
+                        configuredTls;
+                    if (tlsRequired)
+                    {
+                        var tls = new SslStream(socket.GetStream(), false, ValidateGameCertificate);
+                        string targetHost = Mod.config["ServerTlsName"] != null &&
+                            !string.IsNullOrEmpty(Mod.config["ServerTlsName"].ToString())
+                            ? Mod.config["ServerTlsName"].ToString()
+                            : Client.singleton.IP;
+                        tls.AuthenticateAsClient(targetHost, new X509CertificateCollection(), (SslProtocols)3072, true);
+                        stream = tls;
+                    }
+                    else
+                    {
+                        stream = socket.GetStream();
+                    }
+
+                    receivedData = new Packet();
+                    stream.BeginRead(receiveBuffer, 0, dataBufferSize, ReceiveCallback, null);
                 }
+                catch (Exception ex)
+                {
+                    Mod.LogInfo("Game TCP connection or TLS authentication failed: " + ex.Message, false);
+                    singleton.Disconnect(false, 2);
+                }
+            }
 
-                stream = socket.GetStream();
+            private static bool ValidateGameCertificate(
+                object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors)
+            {
+                if (certificate == null) return false;
+                string configured = Mod.config["ServerCertificateSha256"] == null
+                    ? ""
+                    : Mod.config["ServerCertificateSha256"].ToString().Replace(":", "").Replace(" ", "").Trim();
+                if (configured.Length == 0) return errors == SslPolicyErrors.None;
+                if (configured.Length != 64) return false;
 
-                receivedData = new Packet();
-
-                stream.BeginRead(receiveBuffer, 0, dataBufferSize, ReceiveCallback, null);
+                byte[] fingerprint;
+                using (var sha = SHA256.Create())
+                    fingerprint = sha.ComputeHash(certificate.GetRawCertData());
+                string actual = BitConverter.ToString(fingerprint).Replace("-", "");
+                int difference = 0;
+                for (int i = 0; i < configured.Length; i++)
+                {
+                    if (!Uri.IsHexDigit(configured[i])) return false;
+                    difference |= char.ToUpperInvariant(configured[i]) ^ actual[i];
+                }
+                return difference == 0;
             }
 
             public void SendData(Packet packet, bool overrideWelcome = false)
@@ -159,7 +213,9 @@ namespace H3MP.Networking
                             lock (sendLock)
                             {
                                 byte[] data = packet.ToArray();
-                                if (Mod.TcpCrypto != null)
+                                bool bypassCrypto = bypassCryptoForNextSend;
+                                bypassCryptoForNextSend = false;
+                                if (Mod.TcpCrypto != null && !bypassCrypto)
                                 {
                                     if (data.Length < sizeof(int) * 2 ||
                                         BitConverter.ToInt32(data, 0) != data.Length - sizeof(int))
@@ -171,13 +227,71 @@ namespace H3MP.Networking
                                     Buffer.BlockCopy(BitConverter.GetBytes(record.Length), 0, data, 0, sizeof(int));
                                     Buffer.BlockCopy(record, 0, data, sizeof(int), record.Length);
                                 }
-                                stream.BeginWrite(data, 0, data.Length, null, null);
+                                QueueWrite(data);
                             }
                         }
                     }
                     catch (Exception ex)
                     {
                         Mod.LogInfo($"Error sending data to server via TCP: {ex}", false);
+                        singleton.Disconnect(false, 2);
+                    }
+                }
+            }
+
+            private void QueueWrite(byte[] data)
+            {
+                if (pendingWriteBytes + data.Length > 16L * 1024 * 1024)
+                    throw new InvalidDataException("The pending TCP write queue exceeded its size limit.");
+                pendingWrites.Enqueue(data);
+                pendingWriteBytes += data.Length;
+                if (writeWorkerRunning) return;
+
+                writeWorkerRunning = true;
+                if (!System.Threading.ThreadPool.QueueUserWorkItem(_ => WritePending()))
+                {
+                    writeWorkerRunning = false;
+                    pendingWrites.Clear();
+                    pendingWriteBytes = 0;
+                    throw new InvalidOperationException("Could not schedule the TCP writer.");
+                }
+            }
+
+            private void WritePending()
+            {
+                while (true)
+                {
+                    byte[] data;
+                    Stream currentStream;
+                    lock (sendLock)
+                    {
+                        if (pendingWrites.Count == 0)
+                        {
+                            writeWorkerRunning = false;
+                            return;
+                        }
+                        data = pendingWrites.Dequeue();
+                        pendingWriteBytes -= data.Length;
+                        currentStream = stream;
+                    }
+
+                    try
+                    {
+                        if (currentStream == null)
+                            throw new InvalidOperationException("The game TCP stream is unavailable.");
+                        currentStream.Write(data, 0, data.Length);
+                    }
+                    catch (Exception ex)
+                    {
+                        lock (sendLock)
+                        {
+                            pendingWrites.Clear();
+                            pendingWriteBytes = 0;
+                            writeWorkerRunning = false;
+                        }
+                        Mod.LogInfo("Error sending data to server via TCP: " + ex.Message, false);
+                        singleton.Disconnect(false, 2);
+                        return;
                     }
                 }
             }

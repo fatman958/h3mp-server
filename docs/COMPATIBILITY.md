@@ -6,11 +6,13 @@ The attached package identifies itself as version `1.14.1` (author `VIP`). Its m
 `ClientPackets` (200 entries) and `ServerPackets` (209 entries) enums were compared with
 `PacketIds.generated.cs`: names and numeric IDs match with no differences. The included `Config.json`
 uses the keys supported by this server; H3MP-only settings such as `IP`, `Username`, `ISList`,
-`Public`, `UPnP`, and `ModlistEnforcement` are intentionally ignored by the dedicated server.
+`Public`, and `UPnP` are intentionally ignored by the dedicated server. The dedicated server
+supports the index-listing `ModlistEnforcement` modes and configured `RequiredMods` IDs.
 
 The server can register with the H3MP public index server when `IndexServerEnabled` is true. It
-supports public listing and the index-server password check used by browser joins, but does not
-implement mod-list enforcement. Direct-IP joins bypass the index server and are not password-protected.
+supports public listing, browser-password checks, and mod-list enforcement through the H3MP
+index-server listing contract. Direct-IP joins bypass both browser-only checks; they still use the
+separate `JoinPassword` challenge in the secure default configuration.
 
 The dedicated server has not been validated with the actual game client. Initial tracked-object ID
 allocation and registration now follow the mod's wire format, but object hand-off and opaque packet

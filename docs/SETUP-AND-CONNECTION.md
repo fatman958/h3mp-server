@@ -47,20 +47,44 @@ commands, systemd/Docker, and Pterodactyl notes.
 
 Secure TCP and UDP are required by default. Configure a unique, high-entropy `JoinPassword` with at
 least 16 UTF-8 bytes in `Config.json` or set `JOIN_PASSWORD` in the server environment. The server
-will refuse to start in secure mode without that secret and `JoinChallengeEnabled: true`. Restrict
-access to the config file and do not put the password in command-line arguments or logs.
+will refuse to start in secure mode without that secret, `JoinChallengeEnabled: true`, and a
+PKCS#12 server certificate with its private key. Set `GameTlsCertificatePath` and
+`GameTlsCertificatePassword` in `Config.json`, or use the `GAME_TLS_CERTIFICATE_PATH` and
+`GAME_TLS_CERTIFICATE_PASSWORD` environment variables. Protect the PFX and password as secrets.
+For example, create a PFX from a CA-issued certificate and private key with:
+
+```sh
+openssl pkcs12 -export -out h3mp-server.pfx -inkey privkey.pem -in fullchain.pem
+```
+
+The command prompts for the PFX password. The certificate must be valid for the hostname or IP
+clients use to connect. Restrict access to the config/certificate files and do not put secrets in
+command-line arguments or logs.
 
 Every player must install the H3MPV2 package and set the same password in
-`BepInEx/config/fatman958.h3mp.lasersync.cfg` (`Security.JoinPassword`). The client and server
-prove the challenge, derive separate directional keys for each transport, and authenticate/encrypt
-game TCP frames and UDP datagrams. Both transports reject replayed sequence numbers. The initial
-Welcome and challenge proof precede transport encryption; gameplay packets are protected after
-successful negotiation. Keep `JoinChallengeEnabled` enabled whenever `JoinPassword` is configured;
-the server rejects password-protected configurations that would send credentials without a
-challenge. Stock H3MP clients cannot negotiate secure transport and will be rejected.
+`BepInEx/config/fatman958.h3mp.lasersync.cfg` (`Security.JoinPassword`). TLS protects the entire game
+TCP connection from its first byte, including the Welcome and challenge proof. After challenge
+negotiation, clients and server also derive separate directional keys and authenticate/encrypt
+game TCP frames and UDP datagrams; both transports reject replayed sequence numbers. Keep
+`JoinChallengeEnabled` enabled whenever `JoinPassword` is configured. Stock H3MP clients cannot
+negotiate secure transport and will be rejected.
+
+With a self-signed certificate, obtain the server's SHA-256 fingerprint from its startup log and
+verify it with the server operator over a separate trusted channel. Set it in
+`BepInEx/config/fatman958.h3mp.lasersync.cfg` as
+`[Transport] ServerCertificateSha256 = <fingerprint>` (or in the full-source client's `Config.json`
+as `ServerCertificateSha256`). A configured pin must match exactly; otherwise the client uses normal
+certificate-chain and hostname validation. Use `Transport.GameTlsName` / `ServerTlsName` only when
+the certificate name intentionally differs from the address clients use.
+If validation fails with no pin configured, the client displays the certificate subject, validation
+errors, and fingerprint with **Connect anyway** and **Cancel** buttons. Continuing bypasses validation
+for that TLS connection only; it is not saved as a trusted certificate. The prompt times out and
+rejects the connection after 60 seconds, and a mismatch with an explicitly configured pin cannot be
+overridden. Prefer a verified pin or a normally trusted certificate for public servers.
 
 To intentionally allow legacy clients, set both `TcpEncryptionRequired` and
-`UdpEncryptionRequired` to `false`. This explicitly insecure compatibility mode leaves TCP
+`UdpEncryptionRequired` to `false`, leave `JoinPassword` empty, and set client
+`Transport.RequireGameTls = false`. This explicitly insecure compatibility mode leaves TCP
 unencrypted and restores raw UDP, including its same-IP endpoint-claim race. Do not use it on an
 untrusted public server.
 
@@ -77,7 +101,7 @@ binds to loopback by default.
 
 ## Install the H3MPV2 client
 
-The local package `artifacts/H3MPV2-2.2.1.zip` can be imported in r2modman using **Settings →
+The local package `artifacts/H3MPV2-2.2.3.zip` can be imported in r2modman using **Settings →
 Import local mod**. It contains the original H3MP DLL and the separately built laser/password
 extension. Install the H3VR BepInEx pack in the profile and do not install another H3MP package
 alongside it. See [the package README](../src/H3MPV2/PACKAGE-README.md) for package provenance and
@@ -91,7 +115,10 @@ been tested in this Linux environment.
 
 In the original H3MP `Config.json`, set `IP` to the server address, `Port` to the server port, and
 `Username` as desired. If the server requires a direct-join password, configure the same
-`JoinPassword` in `BepInEx/config/fatman958.h3mp.lasersync.cfg` on every client.
+`JoinPassword` in `BepInEx/config/fatman958.h3mp.lasersync.cfg` on every client. Keep
+`Transport.RequireGameTls` enabled; index-server TLS is controlled by `Transport.RequireIndexTls`.
+Disable index TLS only for a known legacy index server, understanding that the browser password hash
+would then be visible to network observers.
 
 ## Join from H3VR
 
@@ -109,32 +136,43 @@ still need inbound TCP and UDP access to the game port.
 
 ## Test with the client emulator
 
-The emulator provides a local network-level check without H3VR. Run the server in one terminal:
+The emulator provides a local network-level check without H3VR and validates TLS certificates by
+default. Configure a test or CA-issued PKCS#12 certificate on the server. For a self-signed test
+certificate, provide its verified SHA-256 fingerprint to the emulator. Run the server in one terminal:
 
 ```sh
-JOIN_PASSWORD='replace-with-the-same-random-secret-used-by-clients' \
+export GAME_TLS_CERTIFICATE_PATH='./game-server.pfx'
+read -rsp 'Join password: ' JOIN_PASSWORD; echo; export JOIN_PASSWORD
+read -rsp 'PFX password: ' GAME_TLS_CERTIFICATE_PASSWORD; echo; export GAME_TLS_CERTIFICATE_PASSWORD
 dotnet run --project src/H3MP.DedicatedServer -c Release -- \
   --listen 127.0.0.1 --port 47863 --name "Emulator Test"
 ```
 
-Set `JOIN_PASSWORD` in the server environment to a high-entropy secret before starting it.
-Use the same value as `H3MP_JOIN_PASSWORD` for emulator processes.
+Set the server certificate path/password and a high-entropy `JOIN_PASSWORD` before starting it.
+Use the same join password as `H3MP_JOIN_PASSWORD` for emulator processes. The server prints the
+certificate's SHA-256 fingerprint at startup; independently verify it before using it as a pin.
 
 In another terminal, launch three clients and let the run exit after a short observation period:
 
 ```sh
-H3MP_JOIN_PASSWORD='replace-with-the-same-random-secret-used-by-server' \
+read -rsp 'Join password: ' H3MP_JOIN_PASSWORD; echo; export H3MP_JOIN_PASSWORD
+export H3MP_SERVER_CERTIFICATE_SHA256='paste-the-verified-64-digit-fingerprint-here'
+export H3MP_SERVER_TLS_NAME='127.0.0.1'
 dotnet run --project tools/H3MP.ClientEmulator -c Release -- \
   --host 127.0.0.1 --port 47863 --clients 3 --duration-seconds 2
 ```
 
+For a certificate trusted by the host and valid for the connection address, omit the fingerprint
+variable. Set `H3MP_SERVER_TLS_NAME` only when the certificate name differs from `--host`.
 The emulator reports success after every client has seen the other players, received their poses,
 and completed the expected object-sync handshake. It sends empty object snapshots; it does not
 emulate game-object serialization.
 
-The emulator deliberately reads the secret from `H3MP_JOIN_PASSWORD`, not from a command-line
+The emulator deliberately reads the join secret from `H3MP_JOIN_PASSWORD`, not from a command-line
 option. A missing or incorrect password should fail the connection. For a local test, set both
-environment variables to the same random secret of at least 16 UTF-8 bytes.
+join-password environment variables to the same random secret of at least 16 UTF-8 bytes. TLS is
+required by default; `H3MP_REQUIRE_TLS=false` is only for explicitly insecure legacy test servers
+and does not disable TLS when a join password is set.
 For example, after setting the environment variables through your shell or service manager:
 
 ```sh

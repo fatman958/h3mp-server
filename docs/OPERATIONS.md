@@ -13,6 +13,8 @@
 | `LaserRelayEnabled` | `true` | observe H3MPV2 laser attachment updates and expose laser metrics |
 | `UdpEncryptionRequired` | `true` | require authenticated encrypted UDP; set `false` only to allow insecure legacy clients |
 | `TcpEncryptionRequired` | `true` | require authenticated encrypted game TCP; set `false` only to allow insecure legacy clients |
+| `GameTlsCertificatePath` | empty | PKCS#12 (`.pfx`/`.p12`) certificate with private key; required when secure TCP or `JoinPassword` is enabled |
+| `GameTlsCertificatePassword` | empty | password for the game TLS PKCS#12 file; keep it secret and restrict config/environment access |
 | `UdpReplayWindowSeconds` | `0` | extra exact-payload replay suppression for legacy plaintext UDP; secure UDP has sequence-window replay protection |
 | `BanFile` | `bans.txt` | one IP per line, `#` comments; rewritten by `ban`/`unban` (comments are lost on rewrite) |
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
@@ -24,6 +26,8 @@
 | `IndexServerAddress` | `h3mp.tommysoucy.vip` | H3MP index-server hostname or IP |
 | `IndexServerPort` | 7862 | H3MP index-server TCP port |
 | `IndexServerPassword` | empty | optional password for browser joins |
+| `ModlistEnforcement` | 2 | H3MP browser policy: `0` exact mod-list match, `1` require listed mods, `2` disabled |
+| `RequiredMods` | `[]` | plugin IDs advertised to browser clients when enforcement is enabled (maximum 512 IDs, 256 printable ASCII characters each) |
 | `JoinPassword` | empty | shared secret for secure game transport; required with at least 16 UTF-8 bytes when either encryption-required option is true |
 | `JoinChallengeEnabled` | `true` | per-connection password challenge; required whenever `JoinPassword` is set (plaintext password authentication is unsupported) |
 | `IndexServerTlsEnabled` | `true` | use TLS 1.2/1.3 with certificate validation for index-server connections |
@@ -32,18 +36,21 @@
 | `PassthroughRelay` | `false` | enable experimental raw relays for unimplemented gameplay packets; see [PASSTHROUGH.md](PASSTHROUGH.md) |
 | `MetricsPort` | 0 | optional HTTP port for `/metrics` and `/healthz`; 0 = disabled |
 
+The metrics HTTP endpoint has no authentication. It is disabled by default and binds to loopback
+by default; keep it private or restrict remote access with a firewall or authenticated proxy.
+
 CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, plus the existing options.
-The Pterodactyl egg exposes `INDEX_SERVER_ENABLED`, `INDEX_SERVER_ADDRESS`, `INDEX_SERVER_PORT`,
-`SERVER_PASSWORD`, `JOIN_PASSWORD`, `TCP_ENCRYPTION_REQUIRED`, and `UDP_ENCRYPTION_REQUIRED`.
+The Pterodactyl egg exposes index-server options, `SERVER_PASSWORD`, `JOIN_PASSWORD`,
+`TCP_ENCRYPTION_REQUIRED`, `UDP_ENCRYPTION_REQUIRED`, and the game TLS certificate path/password.
 Secure TCP and UDP are enabled by default, so configure a high-entropy `JOIN_PASSWORD` (at least
-16 UTF-8 bytes) before starting. Set an encryption-required option to `false` only when intentionally
-allowing legacy plaintext clients on that transport.
-For manual installs, use the equivalent `Config.json` keys. The optional browser password
-is SHA-256 hashed for H3MP's index protocol; choose a unique password because that protocol does not
-encrypt the hash in transit.
-Game TCP and UDP use authenticated encryption with per-connection, transport-specific directional
-keys and sequence-based replay protection after the challenge handshake. The initial Welcome and
-challenge proof are plaintext; gameplay packets are protected after successful negotiation.
+16 UTF-8 bytes) and a PKCS#12 server identity certificate before starting. Set an encryption-required
+option to `false` only when intentionally allowing legacy plaintext clients on that transport.
+For manual installs, use the equivalent `Config.json` keys. The optional browser password is SHA-256 hashed for H3MP's index protocol. TLS protects the hash in
+transit when index TLS is enabled; use a unique browser password and do not enable the explicit
+plaintext compatibility option on untrusted networks.
+Game TCP uses certificate-validated TLS from the first byte, including the Welcome and challenge
+proof. After successful challenge negotiation, TCP and UDP also use authenticated encryption with
+per-connection, transport-specific directional keys and sequence-based replay protection.
 Players behind one NAT share an IP: raise `MaxConnectionsPerIp` if a household needs more than 4 slots.
 The internal dispatch queue is bounded (256 work items / 64 MiB of queued network payload): TCP
 readers backpressure when full, while excess UDP datagrams are dropped and counted in metrics.
@@ -72,10 +79,10 @@ outgoing `trackedObject` packets and `Registered tracked object` debug lines. Wh
 room, `Object sync complete` should appear for each existing player before cached objects are replayed.
 
 For the VIP H3MP 1.14.1 package, enable `IndexServerEnabled` to list this server in the public browser.
-`IndexServerPassword` gates joins requested through that browser. Direct-IP joins bypass the index
-server and are not password-protected by the game-server protocol. The server needs outbound TCP
-access to the configured index-server address; clients still need inbound TCP and UDP access to the
-game port.
+`IndexServerPassword` and the configured mod-list policy apply only to joins initiated through that
+browser. Direct-IP joins do not exchange mod lists and therefore do not enforce `RequiredMods`.
+The server needs outbound TCP access to the configured index-server address; clients still need
+inbound TCP and UDP access to the game port.
 
 ## Admin console (stdin)
 `status`, `packets`, `kick <id>`, `ban <id|ip>`, `unban <ip>`, `bans`, `stop`, `help`.
@@ -87,5 +94,7 @@ Under systemd/Docker there is no stdin: edit `bans.txt` and restart, or run inte
 * systemd: `deploy/h3mp-server.service`.
 
 ## Still not done
-Server identity authentication, mod-list enforcement, UPnP, benchmarks. Index-server
-passwords only gate browser joins; direct-IP access is not authenticated. Bans are by IP only.
+Direct-IP mod-list enforcement, UPnP, and benchmarks. Browser mod-list enforcement uses the existing
+H3MP index-server contract. Direct-IP joins use `JoinPassword` challenge
+authentication in the secure default configuration; the explicit legacy mode has no transport
+authentication. Index-server passwords only gate browser joins. Bans are by IP only.

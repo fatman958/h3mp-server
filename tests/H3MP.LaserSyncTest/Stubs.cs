@@ -88,6 +88,44 @@ namespace BepInEx.Configuration
     }
 }
 
+namespace UnityEngine
+{
+    public struct Rect
+    {
+        public Rect(float x, float y, float width, float height) { }
+    }
+
+    public static class Screen
+    {
+        public static int width = 1920;
+        public static int height = 1080;
+    }
+
+    public static class GUI
+    {
+        public delegate void WindowFunction(int id);
+        public static Rect Window(int id, Rect rect, WindowFunction function, string title)
+        {
+            function(id);
+            return rect;
+        }
+        public static void DragWindow() { }
+    }
+
+    public static class GUILayout
+    {
+        public static string ClickButtonText;
+        public static readonly List<string> Labels = new List<string>();
+        public static void BeginVertical() { }
+        public static void EndVertical() { }
+        public static void BeginHorizontal() { }
+        public static void EndHorizontal() { }
+        public static void Label(string text) => Labels.Add(text);
+        public static void Space(float pixels) { }
+        public static bool Button(string text) => ClickButtonText == text;
+    }
+}
+
 namespace FistVR
 {
     public class PlayerBody
@@ -167,9 +205,11 @@ namespace H3MP.Tracking
 namespace H3MP.Networking
 {
     public enum ClientPackets { welcomeReceived = 1, batchedPacket = 2 }
+    public enum ServerPackets { welcome = 0 }
 
     public sealed class Packet : IDisposable
     {
+        public Packet() { }
         public Packet(int id) { }
         public int readPos;
         public void Write(int value) { }
@@ -179,6 +219,7 @@ namespace H3MP.Networking
         public int Length() => 0;
         public byte[] ToArray() => new byte[0];
         public int UnreadLength() => 0;
+        public void Reset(bool resetData = false) { }
         public int ReadInt() => 0;
         public byte ReadByte() => 0;
         public bool ReadBool() => false;
@@ -196,6 +237,8 @@ namespace H3MP.Networking
     public sealed class Client
     {
         public static Client singleton { get; } = new Client();
+        public static int dataBufferSize = 4096;
+        public string IP = "localhost";
         public int ID;
         public UDP udp = new UDP();
         public TCP tcp = new TCP();
@@ -205,8 +248,12 @@ namespace H3MP.Networking
         public sealed class TCP
         {
             public Stream stream = Stream.Null;
+            public System.Net.Sockets.TcpClient socket;
+            public byte[] receiveBuffer;
+            public Packet receivedData;
             public void SendData(Packet packet, bool overrideWelcome = false) { }
             private int HandleData(byte[] data) => 0;
+            public void ConnectCallback(IAsyncResult result) { }
         }
 
         public sealed class UDP
@@ -223,6 +270,19 @@ namespace H3MP.Networking
         public static int SendTcpCallCount;
         public static void SendTCPData(Packet packet) => SendTcpCallCount++;
         public static void WelcomeReceived() { }
+    }
+
+    public static class ISClient
+    {
+        public static bool gotWelcome;
+        public static int dataBufferSize = 4096;
+        public static System.Net.Sockets.TcpClient socket;
+        public static byte[] receiveBuffer;
+        public static Packet receivedData;
+        public static void Connect(string ip, ushort port) { }
+        public static void SendData(Packet packet, bool overrideWelcome = false) { }
+        public static void Disconnect(bool sendToServer, int code) { }
+        private static int HandleData(byte[] data) => 0;
     }
 }
 

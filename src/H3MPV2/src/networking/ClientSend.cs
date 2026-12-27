@@ -153,8 +153,10 @@ namespace H3MP.Networking
 
                 lock (Client.singleton.tcp.sendLock)
                 {
-                    SendTCPData(packet);
                     Mod.TcpCrypto = tcpCrypto;
+                    Client.singleton.tcp.bypassCryptoForNextSend = true;
+                    try { SendTCPData(packet); }
+                    finally { Client.singleton.tcp.bypassCryptoForNextSend = false; }
                 }
             }
         }

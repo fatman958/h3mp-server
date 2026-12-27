@@ -13,17 +13,17 @@ packet enum names/IDs were compared and match. Licensed **GPLv3** (derived from 
 > It has been tested against a hand-written client that follows the protocol, **not yet against the
 > real game**. The VIP package README itself warns its release is untested. Public browser listing is
 > optional; set `IndexServerEnabled` in `Config.json`. Secure TCP and UDP are required by default:
-> configure a high-entropy `JoinPassword` of at least 16 UTF-8 bytes and install the H3MPV2 client
-> extension. Game frames are encrypted/authenticated after the challenge handshake, with replay
+> configure a high-entropy `JoinPassword` of at least 16 UTF-8 bytes, a PKCS#12 game TLS certificate,
+> and install the H3MPV2 client extension. TLS protects the full TCP connection, including the
+> Welcome and challenge; inner TCP/UDP records also use authenticated encryption and replay
 > protection. See
 > [docs/SETUP-AND-CONNECTION.md](docs/SETUP-AND-CONNECTION.md) before hosting.
 
 ## Run
 
 ```sh
-JOIN_PASSWORD='replace-with-a-random-secret-of-at-least-16-bytes' \
-  dotnet run --project src/H3MP.DedicatedServer -- --port 7863 --max-clients 5 --name "My Server"
-# or publish a build:
+dotnet run --project src/H3MP.DedicatedServer -- --port 7863 --max-clients 5 --name "My Server"
+# Or publish a build:
 dotnet publish src/H3MP.DedicatedServer -c Release -o out && dotnet out/H3MP.DedicatedServer.dll
 ```
 
@@ -40,11 +40,12 @@ start. Packet-body hex remains opt-in: set `LogPacketPayloads` to `true` in conf
 The mod's own `Config.json` works as a config file; unknown keys are ignored. Extra keys:
 `ColorByIFF`, `NameplateMode`, `RadarMode`, `RadarColor` (host-only toggles in the mod, static here),
 `HandshakeTimeoutSeconds`, `MaxPacketBytes`.
-To create a config using the server defaults, copy [`Config.example.json`](Config.example.json) to
-`Config.json` in the server's working directory. `Config.json` is optional; without it, defaults are used automatically, but secure mode still
-requires `JoinPassword` (or `JOIN_PASSWORD`) before the server will start. Set
-Set `TcpEncryptionRequired` or `UdpEncryptionRequired` to `false` only to allow insecure legacy
-clients on that transport.
+Before starting in the secure default mode, copy [`Config.example.json`](Config.example.json) to
+`Config.json` and set a high-entropy `JoinPassword`, `GameTlsCertificatePath`, and
+`GameTlsCertificatePassword`. A certificate is required for authenticated game TCP. The config
+file is optional only when equivalent values are supplied through the supported environment
+variables. Set `TcpEncryptionRequired` or `UdpEncryptionRequired` to `false` only to allow insecure
+legacy clients on that transport.
 
 ## Test
 
@@ -88,7 +89,7 @@ and the server's experimental `PassthroughRelay`; it has not yet been tested in-
 | Weapon/sosig/effect relays | **experimental passthrough** (unparsed, room-wide, unverified) |
 | Object registry, join sync, controller hand-off | **experimental opaque registry** (raw relay plus tracked-ID index) |
 | Take & Hold and spectator hosts | **experimental passthrough** (room-wide, unverified) |
-| Public index-server listing and browser password checks | optional `IndexServerEnabled`; direct-IP joins bypass password |
+| Public index-server listing and browser password checks | optional `IndexServerEnabled`; direct-IP joins bypass the browser password and use `JoinPassword` for secure transport |
 | Mod-list enforcement and server identity authentication | not implemented |
 | Prometheus-style metrics and health endpoint | optional `MetricsPort` |
 

@@ -10,11 +10,23 @@ to the same high-entropy secret (at least 16 UTF-8 bytes) as the server's `JoinP
 `JOIN_PASSWORD` environment variable. The extension advertises secure TCP and UDP, derives
 transport-specific directional keys, encrypts/authenticates gameplay frames and datagrams, applies
 replay protection, and reduces batch sizes for the encrypted UDP MTU. When no password is
-configured, the original client behavior remains; the server must explicitly allow insecure legacy
-traffic on the required transports for that client.
+configured, TLS is still required by default. To use a deliberately insecure legacy server, leave
+the join password empty and set `Transport.RequireGameTls = false` on each client; the server must
+also explicitly allow plaintext TCP and UDP as applicable.
 
-The initial Welcome and challenge proof precede transport encryption. All gameplay TCP and UDP
-packets are authenticated and encrypted after successful negotiation.
+TLS protects the complete game TCP connection from its first byte, including Welcome and challenge
+proof. After successful negotiation, gameplay TCP and UDP packets also use authenticated encryption
+and replay protection. A PKCS#12 server certificate is required for secure game TCP. Use the
+`Transport.ServerCertificateSha256` setting only with a fingerprint verified out-of-band when the
+server uses a self-signed certificate. `Transport.RequireIndexTls` protects index-server traffic;
+disable it only for an explicitly trusted legacy endpoint.
+
+If game-server certificate validation fails and no fingerprint pin is configured, the client shows a
+confirmation dialog with the certificate subject, validation errors, and SHA-256 fingerprint.
+**Connect anyway** accepts that certificate for this connection only; **Cancel** or no choice within
+60 seconds rejects the connection. A configured fingerprint mismatch is always rejected without an
+override prompt. Prefer a verified fingerprint pin or a certificate trusted by the operating system,
+especially for public servers.
 
 All players who use these attachments must install the plugin in their r2modman profile. Players
 without it cannot see the additional state. This plugin does not add support for every other laser

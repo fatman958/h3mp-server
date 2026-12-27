@@ -1,4 +1,7 @@
 ﻿using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.IO;
 using System;
 using System.Net;
 using UnityEngine;
@@ -29,9 +32,10 @@ namespace H3MP.Networking
 
         public static TcpClient socket;
 
-        public static NetworkStream stream;
+        public static Stream stream;
         public static Packet receivedData;
         public static byte[] receiveBuffer;
+        private static string tlsTargetHost;
 
         public static bool wantListed;
         public static bool listed;
@@ -76,6 +80,7 @@ namespace H3MP.Networking
 
         public static void Connect(string IP, ushort port)
         {
+            tlsTargetHost = IP;
             if (managerObject == null)
             {
                 managerObject = new GameObject("ISManagerObject");
@@ -131,18 +136,36 @@ namespace H3MP.Networking
 
         private static void ConnectCallback(IAsyncResult result)
         {
-            socket.EndConnect(result);
-
-            if (!socket.Connected)
+            try
             {
-                return;
+                socket.EndConnect(result);
+
+                if (!socket.Connected)
+                    return;
+
+                bool tlsRequired = Mod.config["RequireIndexTls"] == null ||
+                    !bool.TryParse(Mod.config["RequireIndexTls"].ToString(), out bool configuredTls) ||
+                    configuredTls;
+                if (tlsRequired)
+                {
+                    var tls = new SslStream(socket.GetStream(), false);
+                    tls.AuthenticateAsClient(tlsTargetHost, null, (SslProtocols)3072, true);
+                    stream = tls;
+                }
+                else
+                {
+                    stream = socket.GetStream();
+                }
+
+                receivedData = new Packet();
+
+                stream.BeginRead(receiveBuffer, 0, dataBufferSize, ReceiveCallback, null);
             }
-
-            stream = socket.GetStream();
-
-            receivedData = new Packet();
-
-            stream.BeginRead(receiveBuffer, 0, dataBufferSize, ReceiveCallback, null);
+            catch (Exception ex)
+            {
+                Mod.LogWarning("Index-server TLS authentication failed: " + ex.Message);
+                Disconnect(false, 2);
+            }
         }
 
         public static void SendData(Packet packet, bool overrideWelcome = false)
