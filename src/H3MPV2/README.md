@@ -20,7 +20,9 @@ dotnet build src/H3MP.LaserSync -c Release \
   -p:H3mpAssemblyPath="/path/to/original/H3MP.dll" \
   -p:BepInExCoreDir="/path/to/BepInEx/core"
 
-python3 src/H3MPV2/package.py --side-mod-dll "/path/to/H3MP.dll"
+python3 src/H3MPV2/package.py \
+  --h3mp-dll "/path/to/original/H3MP.dll" \
+  --side-mod-dll "src/H3MP.SideMod/bin/Release/H3MP.SideMod.dll"
 ```
 
 The package builder creates `artifacts/H3MPV2-2.3.0.zip` for r2modman's **Import local mod**
