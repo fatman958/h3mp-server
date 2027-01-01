@@ -16,7 +16,8 @@ also explicitly allow plaintext TCP and UDP as applicable.
 
 TLS protects the complete game TCP connection from its first byte, including Welcome and challenge
 proof. After successful negotiation, gameplay TCP and UDP packets also use authenticated encryption
-and replay protection. A PKCS#12 server certificate is required for secure game TCP. Use the
+and replay protection. The server reuses a configured PKCS#12 certificate or creates a persistent
+self-signed certificate on first startup. Use the
 `Transport.ServerCertificateSha256` setting only with a fingerprint verified out-of-band when the
 server uses a self-signed certificate. `Transport.RequireIndexTls` protects index-server traffic;
 disable it only for an explicitly trusted legacy endpoint.

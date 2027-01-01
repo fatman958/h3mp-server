@@ -26,7 +26,8 @@ Original H3VR source is not included. Binary symbol/reflection failures are hand
 `src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj` targets `net8.0`, C# 12, nullable reference
 types, and treats warnings as errors. It has no NuGet package dependencies in the project file.
 
-Runtime dependencies are the .NET 8 runtime and, for secure game TLS, a PKCS#12 certificate.
+Runtime dependency is the .NET 8 runtime. For secure game TLS, the server reuses a configured
+PKCS#12 certificate or generates and persists a self-signed certificate when none exists.
 
 ## Test and tools
 

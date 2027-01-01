@@ -36,11 +36,13 @@ TCP, then provide that exact archive's SHA-256 checksum. The egg intentionally h
 default so it cannot silently build a known TLS-incompatible server revision.
 
 Secure TCP and UDP are required by default. Set **Join password** to a unique, high-entropy secret
-of at least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. Upload a PKCS#12
-certificate containing the server certificate and private key (default filename `game-server.pfx`)
-to the server directory, then set **Game TLS certificate password**. The certificate must be valid
-for the hostname or IP clients use. For a self-signed certificate, verify the SHA-256 fingerprint
-printed at server startup with the operator and configure it in each client's
+of at least 16 UTF-8 bytes and configure the same value in every H3MPV2 client. If the configured
+certificate path (default `game-server.pfx`) does not exist, the server generates a persistent
+self-signed PKCS#12 certificate at first startup; on Unix, the generated private-key file is
+restricted to its owner. You can instead upload your own PKCS#12 certificate containing the private
+key and set its optional **Game TLS certificate password**. Use a certificate valid for the
+hostname or IP clients use, or verify the generated certificate's SHA-256 fingerprint from the
+startup log through a separate trusted channel and configure it in each client's
 `[Transport] ServerCertificateSha256` setting. Keep both **Require secure TCP** and
 **Require secure UDP** enabled. Disabling either permits insecure legacy traffic on that transport;
 disabling both restores plaintext TCP and raw UDP, including its endpoint-claim race.

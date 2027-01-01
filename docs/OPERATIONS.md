@@ -13,8 +13,8 @@
 | `LaserRelayEnabled` | `true` | observe H3MPV2 laser attachment updates and expose laser metrics |
 | `UdpEncryptionRequired` | `true` | require authenticated encrypted UDP; set `false` only to allow insecure legacy clients |
 | `TcpEncryptionRequired` | `true` | require authenticated encrypted game TCP; set `false` only to allow insecure legacy clients |
-| `GameTlsCertificatePath` | empty | PKCS#12 (`.pfx`/`.p12`) certificate with private key; required when secure TCP or `JoinPassword` is enabled |
-| `GameTlsCertificatePassword` | empty | password for the game TLS PKCS#12 file; keep it secret and restrict config/environment access |
+| `GameTlsCertificatePath` | `game-server.pfx` | PKCS#12 (`.pfx`/`.p12`) certificate path; a persistent self-signed certificate is generated if the file is absent |
+| `GameTlsCertificatePassword` | empty | optional password for the supplied or generated game TLS PKCS#12 file |
 | `UdpReplayWindowSeconds` | `0` | extra exact-payload replay suppression for legacy plaintext UDP; secure UDP has sequence-window replay protection |
 | `BanFile` | `bans.txt` | one IP per line, `#` comments; rewritten by `ban`/`unban` (comments are lost on rewrite) |
 | `MaxConnectionsPerIp` | 4 | simultaneous connections per source IP, 0 = off |
@@ -43,8 +43,9 @@ CLI: `--listen`, `--log-file`, `--log-level`, `--metrics-port`, `--no-console`, 
 The Pterodactyl egg exposes index-server options, `SERVER_PASSWORD`, `JOIN_PASSWORD`,
 `TCP_ENCRYPTION_REQUIRED`, `UDP_ENCRYPTION_REQUIRED`, and the game TLS certificate path/password.
 Secure TCP and UDP are enabled by default, so configure a high-entropy `JOIN_PASSWORD` (at least
-16 UTF-8 bytes) and a PKCS#12 server identity certificate before starting. Set an encryption-required
-option to `false` only when intentionally allowing legacy plaintext clients on that transport.
+16 UTF-8 bytes) before starting. The server creates a persistent self-signed PKCS#12 identity if
+the configured certificate file is absent. Set an encryption-required option to `false` only when
+intentionally allowing legacy plaintext clients on that transport.
 For manual installs, use the equivalent `Config.json` keys. The optional browser password is SHA-256 hashed for H3MP's index protocol. TLS protects the hash in
 transit when index TLS is enabled; use a unique browser password and do not enable the explicit
 plaintext compatibility option on untrusted networks.

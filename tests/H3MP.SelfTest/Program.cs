@@ -300,23 +300,110 @@ try
         }
         Check(secureConfigRequiresSecret,
               "secure transport startup refuses a missing or too-short shared secret");
-        bool secureConfigRequiresCertificate = false;
+        string previousDirectory = Environment.CurrentDirectory;
+        string generatedCertificatePath = Path.Combine(tlsDirectory!, "game-server.pfx");
+        GameServer? runningTlsTestServer = null;
         try
         {
-            new GameServer(new ServerConfig
+            Environment.CurrentDirectory = tlsDirectory!;
+            var generatedCertificateConfig = new ServerConfig
+            {
+                Port = 0,
+                JoinPassword = "password-test-secret-at-least-16-bytes",
+                GameTlsCertificatePath = null,
+                GameTlsCertificatePassword = null,
+                BanFile = null,
+                LogFile = null,
+                FeatureDataFile = null
+            };
+            var generatedCertificateServer = new GameServer(
+                generatedCertificateConfig, new Logger { Min = LogLevel.Error });
+            generatedCertificateServer.Start();
+            runningTlsTestServer = generatedCertificateServer;
+            string generatedFingerprint;
+            using (var generatedCertificate = new X509Certificate2(
+                       generatedCertificatePath, string.Empty, X509KeyStorageFlags.EphemeralKeySet))
+            {
+                generatedFingerprint = Convert.ToHexString(
+                    SHA256.HashData(generatedCertificate.RawData));
+                Check(generatedCertificate.HasPrivateKey &&
+                      DateTime.UtcNow >= generatedCertificate.NotBefore.ToUniversalTime() &&
+                      DateTime.UtcNow <= generatedCertificate.NotAfter.ToUniversalTime(),
+                      "secure startup generates a valid persistent certificate when none is configured");
+            }
+            Check(File.Exists(generatedCertificatePath),
+                  "generated game TLS certificate is written to the default path");
+            if (!OperatingSystem.IsWindows())
+            {
+                UnixFileMode sharedPermissions = UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                    UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite |
+                    UnixFileMode.OtherExecute;
+                Check((File.GetUnixFileMode(generatedCertificatePath) & sharedPermissions) == 0,
+                      "generated certificate file is restricted to its owner");
+            }
+            var (generatedCertificateClient, _) = await Join(
+                generatedCertificateServer.Port, "generated-tls", "Sandbox",
+                joinPassword: "password-test-secret-at-least-16-bytes");
+            Check(generatedCertificateClient.Id == 1,
+                  "secure client completes TLS and joins with the generated certificate");
+            generatedCertificateClient.Dispose();
+            await generatedCertificateServer.StopAsync();
+            runningTlsTestServer = null;
+
+            var restartedCertificateServer = new GameServer(
+                new ServerConfig
                 {
                     Port = 0,
                     JoinPassword = "password-test-secret-at-least-16-bytes",
                     GameTlsCertificatePath = null,
-                    BanFile = null
-                }, new Logger { Min = LogLevel.Error }).Start();
+                    GameTlsCertificatePassword = null,
+                    BanFile = null,
+                    LogFile = null,
+                    FeatureDataFile = null
+                }, new Logger { Min = LogLevel.Error });
+            restartedCertificateServer.Start();
+            runningTlsTestServer = restartedCertificateServer;
+            using var reusedCertificate = new X509Certificate2(
+                generatedCertificatePath, string.Empty, X509KeyStorageFlags.EphemeralKeySet);
+            Check(Convert.ToHexString(SHA256.HashData(reusedCertificate.RawData)) == generatedFingerprint,
+                  "generated certificate identity is reused across server restarts");
+            await restartedCertificateServer.StopAsync();
+            runningTlsTestServer = null;
+
+            string invalidCertificatePath = Path.Combine(tlsDirectory!, "invalid-server.pfx");
+            byte[] invalidCertificateContents = [1, 2, 3, 4];
+            await File.WriteAllBytesAsync(invalidCertificatePath, invalidCertificateContents);
+            bool invalidCertificateRejected = false;
+            try
+            {
+                new GameServer(
+                    new ServerConfig
+                    {
+                        Port = 0,
+                        JoinPassword = "password-test-secret-at-least-16-bytes",
+                        GameTlsCertificatePath = invalidCertificatePath,
+                        BanFile = null
+                    }, new Logger { Min = LogLevel.Error }).Start();
+            }
+            catch (InvalidOperationException)
+            {
+                invalidCertificateRejected = true;
+            }
+            Check(invalidCertificateRejected &&
+                  (await File.ReadAllBytesAsync(invalidCertificatePath)).SequenceEqual(invalidCertificateContents),
+                  "an invalid existing certificate is rejected without being overwritten");
         }
-        catch (InvalidOperationException)
+        finally
         {
-            secureConfigRequiresCertificate = true;
+            try
+            {
+                if (runningTlsTestServer != null) await runningTlsTestServer.StopAsync();
+            }
+            finally
+            {
+                Environment.CurrentDirectory = previousDirectory;
+            }
         }
-        Check(secureConfigRequiresCertificate,
-              "secure game TCP refuses to start without a server identity certificate");
         bool plaintextPasswordConfigRejected = false;
         try
         {

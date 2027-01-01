@@ -70,7 +70,7 @@
     },
     {
       "name": "Game TLS certificate path",
-      "description": "Path to an uploaded PKCS#12 (.pfx/.p12) server certificate with private key, relative to the server directory.",
+      "description": "Server-relative path for the PKCS#12 certificate. If no file exists there, the server generates and persists a self-signed certificate.",
       "env_variable": "GAME_TLS_CERTIFICATE_PATH",
       "default_value": "game-server.pfx",
       "user_viewable": true,
@@ -80,7 +80,7 @@
     },
     {
       "name": "Game TLS certificate password",
-      "description": "Password for the uploaded PKCS#12 certificate. Store it as a secret and do not share it.",
+      "description": "Optional PKCS#12 password. Used for an uploaded certificate or to protect the generated certificate file; keep it secret.",
       "env_variable": "GAME_TLS_CERTIFICATE_PASSWORD",
       "default_value": "",
       "user_viewable": false,

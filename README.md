@@ -13,8 +13,9 @@ packet enum names/IDs were compared and match. Licensed **GPLv3** (derived from 
 > It has been tested against a hand-written client that follows the protocol, **not yet against the
 > real game**. The VIP package README itself warns its release is untested. Public browser listing is
 > optional; set `IndexServerEnabled` in `Config.json`. Secure TCP and UDP are required by default:
-> configure a high-entropy `JoinPassword` of at least 16 UTF-8 bytes, a PKCS#12 game TLS certificate,
-> and install the H3MPV2 client extension. TLS protects the full TCP connection, including the
+> configure a high-entropy `JoinPassword` of at least 16 UTF-8 bytes and install the H3MPV2 client
+> extension. The server reuses a configured PKCS#12 certificate or generates a persistent
+> self-signed one on first start. TLS protects the full TCP connection, including the
 > Welcome and challenge; inner TCP/UDP records also use authenticated encryption and replay
 > protection. See
 > [docs/SETUP-AND-CONNECTION.md](docs/SETUP-AND-CONNECTION.md) before hosting.
@@ -41,11 +42,12 @@ The mod's own `Config.json` works as a config file; unknown keys are ignored. Ex
 `ColorByIFF`, `NameplateMode`, `RadarMode`, `RadarColor` (host-only toggles in the mod, static here),
 `HandshakeTimeoutSeconds`, `MaxPacketBytes`.
 Before starting in the secure default mode, copy [`Config.example.json`](Config.example.json) to
-`Config.json` and set a high-entropy `JoinPassword`, `GameTlsCertificatePath`, and
-`GameTlsCertificatePassword`. A certificate is required for authenticated game TCP. The config
-file is optional only when equivalent values are supplied through the supported environment
-variables. Set `TcpEncryptionRequired` or `UdpEncryptionRequired` to `false` only to allow insecure
-legacy clients on that transport.
+`Config.json` and set a high-entropy `JoinPassword`. If no certificate file exists at
+`GameTlsCertificatePath` (default `game-server.pfx`), the server generates and persists a
+self-signed certificate there. To use your own certificate, set its path and optional password.
+The config file is optional only when equivalent values are supplied through the supported
+environment variables. Set `TcpEncryptionRequired` or `UdpEncryptionRequired` to `false` only to
+allow insecure legacy clients on that transport.
 
 ## Test
 

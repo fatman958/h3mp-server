@@ -78,9 +78,9 @@ public sealed class ServerConfig
     public bool UdpEncryptionRequired { get; set; } = true;
     /// <summary>Require authenticated, encrypted TCP from clients advertising H3MP-SECURE-1.</summary>
     public bool TcpEncryptionRequired { get; set; } = true;
-    /// <summary>PKCS#12 certificate used to authenticate and encrypt game TCP before the H3MP handshake.</summary>
+    /// <summary>PKCS#12 game TLS certificate path; a persistent self-signed certificate is created if the file is absent.</summary>
     public string? GameTlsCertificatePath { get; set; }
-    /// <summary>Password for GameTlsCertificatePath. Keep secret and restrict config/environment access.</summary>
+    /// <summary>Optional password for the configured or generated game TLS PKCS#12 file.</summary>
     public string? GameTlsCertificatePassword { get; set; }
     /// <summary>Reject exact repeated UDP payloads seen within this many seconds; 0 disables replay screening.</summary>
     public int UdpReplayWindowSeconds { get; set; }

@@ -47,11 +47,13 @@ commands, systemd/Docker, and Pterodactyl notes.
 
 Secure TCP and UDP are required by default. Configure a unique, high-entropy `JoinPassword` with at
 least 16 UTF-8 bytes in `Config.json` or set `JOIN_PASSWORD` in the server environment. The server
-will refuse to start in secure mode without that secret, `JoinChallengeEnabled: true`, and a
-PKCS#12 server certificate with its private key. Set `GameTlsCertificatePath` and
-`GameTlsCertificatePassword` in `Config.json`, or use the `GAME_TLS_CERTIFICATE_PATH` and
-`GAME_TLS_CERTIFICATE_PASSWORD` environment variables. Protect the PFX and password as secrets.
-For example, create a PFX from a CA-issued certificate and private key with:
+will refuse to start in secure mode without that secret and `JoinChallengeEnabled: true`. If no
+certificate exists at `GameTlsCertificatePath` (default `game-server.pfx`), the server generates
+and persists a self-signed PKCS#12 certificate on first start. The generated file is owner-only on
+Unix. Set `GameTlsCertificatePath` and optionally `GameTlsCertificatePassword` in `Config.json`,
+or use the `GAME_TLS_CERTIFICATE_PATH` and `GAME_TLS_CERTIFICATE_PASSWORD` environment variables
+to use your own certificate. Restrict access to the PFX and any configured password. For example,
+create a PFX from a CA-issued certificate and private key with:
 
 ```sh
 openssl pkcs12 -export -out h3mp-server.pfx -inkey privkey.pem -in fullchain.pem
@@ -101,17 +103,17 @@ binds to loopback by default.
 
 ## Install the H3MPV2 client
 
-The local package `artifacts/H3MPV2-2.2.3.zip` can be imported in r2modman using **Settings →
-Import local mod**. It contains the original H3MP DLL and the separately built laser/password
-extension. Install the H3VR BepInEx pack in the profile and do not install another H3MP package
-alongside it. See [the package README](../src/H3MPV2/PACKAGE-README.md) for package provenance and
-the exact password config location.
+The local package [`artifacts/H3MPV2-2.3.0.zip`](../artifacts/H3MPV2-2.3.0.zip) can be imported in
+r2modman using **Settings → Import local mod**. It contains the original H3MP 1.14.1 DLL, the
+separate side-mod plugin, and the laser/password extension. Install the H3VR BepInEx pack in the
+profile and do not install another H3MP package alongside it. See
+[the package README](../src/H3MPV2/PACKAGE-README.md) for package provenance and the password
+configuration location.
 
 The full H3MP source in this repository has not been ported to the current H3VR API; compiling it
 against the installed game currently fails with many missing-member errors. This package therefore
-uses an existing original H3MP 1.14.1 assembly. The laser/password extension was compiled against
-the local game's managed assemblies, but actual Windows H3VR plugin loading and rendering have not
-been tested in this Linux environment.
+uses an existing original H3MP 1.14.1 assembly with separately compiled client extensions. Actual
+Windows H3VR plugin loading and in-game behavior have not been tested in this Linux environment.
 
 In the original H3MP `Config.json`, set `IP` to the server address, `Port` to the server port, and
 `Username` as desired. If the server requires a direct-join password, configure the same
@@ -137,8 +139,9 @@ still need inbound TCP and UDP access to the game port.
 ## Test with the client emulator
 
 The emulator provides a local network-level check without H3VR and validates TLS certificates by
-default. Configure a test or CA-issued PKCS#12 certificate on the server. For a self-signed test
-certificate, provide its verified SHA-256 fingerprint to the emulator. Run the server in one terminal:
+default. Configure a test or CA-issued PKCS#12 certificate, or let the server generate one. For a
+self-signed certificate, provide its SHA-256 fingerprint from the server log to the emulator. Run
+the server in one terminal:
 
 ```sh
 export GAME_TLS_CERTIFICATE_PATH='./game-server.pfx'

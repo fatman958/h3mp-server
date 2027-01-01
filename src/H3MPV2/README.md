@@ -44,9 +44,10 @@ RequireIndexTls = true
 IndexTlsName =
 ```
 
-Game TCP TLS is enabled by default and requires the dedicated server to have a PKCS#12 certificate.
-Clients validate the certificate chain and hostname, or an exact SHA-256 fingerprint configured
-out-of-band for self-signed certificates. Keep `RequireGameTls` and `RequireIndexTls` enabled except
+Game TCP TLS is enabled by default. The dedicated server reuses a configured PKCS#12 certificate
+or creates a persistent self-signed certificate on first startup. Clients validate the certificate
+chain and hostname, or an exact SHA-256 fingerprint configured out-of-band for self-signed
+certificates. Keep `RequireGameTls` and `RequireIndexTls` enabled except
 for explicitly trusted legacy endpoints. The full-source client's `Config.json` supports equivalent
 `RequireGameTls`, `RequireIndexTls`, `ServerTlsName`, and `ServerCertificateSha256` keys.
 

@@ -200,25 +200,21 @@ public sealed class GameServer
         bool gameTlsRequired = Config.TcpEncryptionRequired || !string.IsNullOrEmpty(Config.JoinPassword);
         if (gameTlsRequired)
         {
-            if (string.IsNullOrWhiteSpace(Config.GameTlsCertificatePath))
-                throw new InvalidOperationException(
-                    "Authenticated game TCP requires GameTlsCertificatePath to reference a PKCS#12 certificate with its private key.");
             try
             {
-                GameTlsCertificate = new X509Certificate2(
-                    Config.GameTlsCertificatePath,
-                    Config.GameTlsCertificatePassword,
-                    X509KeyStorageFlags.EphemeralKeySet);
+                GameTlsCertificate = LoadOrCreateGameTlsCertificate(out bool generated);
                 if (!GameTlsCertificate.HasPrivateKey)
                     throw new InvalidOperationException("The configured game TLS certificate has no private key.");
                 if (DateTime.UtcNow < GameTlsCertificate.NotBefore.ToUniversalTime() ||
                     DateTime.UtcNow > GameTlsCertificate.NotAfter.ToUniversalTime())
                     throw new InvalidOperationException("The configured game TLS certificate is not currently valid.");
+                if (generated)
+                    Log.Warn($"No game TLS certificate was found; generated a self-signed certificate at \"{Logger.Clean(Config.GameTlsCertificatePath)}\". Restrict access to this private-key file.");
             }
             catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
             {
                 throw new InvalidOperationException(
-                    $"Could not load game TLS certificate \"{Config.GameTlsCertificatePath}\": {ex.Message}", ex);
+                    $"Could not load or generate game TLS certificate \"{Config.GameTlsCertificatePath ?? "game-server.pfx"}\": {ex.Message}", ex);
             }
 
             string fingerprint = Convert.ToHexString(SHA256.HashData(GameTlsCertificate.RawData));
@@ -260,6 +256,96 @@ public sealed class GameServer
         {
             _indexServerClient = new IndexServerClient(this, Log, Config);
             _tasks.Add(_indexServerClient.RunAsync(_cts.Token));
+        }
+    }
+
+    private X509Certificate2 LoadOrCreateGameTlsCertificate(out bool generated)
+    {
+        string path = Path.GetFullPath(Config.GameTlsCertificatePath ?? "game-server.pfx");
+        Config.GameTlsCertificatePath = path;
+        if (File.Exists(path))
+        {
+            generated = false;
+            return LoadGameTlsCertificate(path);
+        }
+
+        X509Certificate2 certificate = CreateGameTlsCertificate();
+        bool keepCertificate = false;
+        byte[] pfx = certificate.Export(
+            X509ContentType.Pfx, Config.GameTlsCertificatePassword ?? string.Empty);
+        try
+        {
+            try
+            {
+                SaveGeneratedGameTlsCertificate(path, pfx);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                generated = false;
+                return LoadGameTlsCertificate(path);
+            }
+
+            generated = true;
+            keepCertificate = true;
+            return certificate;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pfx);
+            if (!keepCertificate) certificate.Dispose();
+        }
+    }
+
+    private X509Certificate2 LoadGameTlsCertificate(string path)
+        => new(path, Config.GameTlsCertificatePassword, X509KeyStorageFlags.EphemeralKeySet);
+
+    private static X509Certificate2 CreateGameTlsCertificate()
+    {
+        using RSA rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=H3MP Dedicated Server", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        var enhancedKeyUsage = new OidCollection
+        {
+            new("1.3.6.1.5.5.7.3.1")
+        };
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(enhancedKeyUsage, false));
+        var subjectAlternativeNames = new SubjectAlternativeNameBuilder();
+        subjectAlternativeNames.AddDnsName("localhost");
+        request.CertificateExtensions.Add(subjectAlternativeNames.Build());
+        return request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(2));
+    }
+
+    private static void SaveGeneratedGameTlsCertificate(string path, byte[] pfx)
+    {
+        string directory = Path.GetDirectoryName(path)
+            ?? throw new IOException("Could not determine the game TLS certificate directory.");
+        Directory.CreateDirectory(directory);
+        string temporaryPath = Path.Combine(
+            directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(temporaryPath, options))
+            {
+                stream.Write(pfx);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporaryPath, path);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
         }
     }
 

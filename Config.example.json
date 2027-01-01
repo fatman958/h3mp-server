@@ -40,7 +40,7 @@
   "JoinChallengeEnabled": true,
   "UdpEncryptionRequired": true,
   "TcpEncryptionRequired": true,
-  "GameTlsCertificatePath": null,
+  "GameTlsCertificatePath": "game-server.pfx",
   "GameTlsCertificatePassword": null,
   "UdpReplayWindowSeconds": 0,
   "IndexServerTlsEnabled": true,
