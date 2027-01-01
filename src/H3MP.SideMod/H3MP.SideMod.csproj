@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <Import Project="/home/owner/.nuget/packages/microsoft.netframework.referenceassemblies.net35/1.0.3/build/Microsoft.NETFramework.ReferenceAssemblies.net35.targets" Condition="Exists('/home/owner/.nuget/packages/microsoft.netframework.referenceassemblies.net35/1.0.3/build/Microsoft.NETFramework.ReferenceAssemblies.net35.targets')" />
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
+    <ProjectGuid>{B73A5E38-0F70-4D45-9A7E-8D7F84DF9D2A}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <RootNamespace>H3MP.SideMod</RootNamespace>
+    <AssemblyName>H3MP.SideMod</AssemblyName>
+    <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
+    <TargetFrameworkIdentifier>.NETFramework</TargetFrameworkIdentifier>
+    <TargetFrameworkRootPath>/home/owner/.nuget/packages/microsoft.netframework.referenceassemblies.net35/1.0.3/build/</TargetFrameworkRootPath>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|AnyCPU'">
+    <OutputPath>bin\Release\</OutputPath>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="SideModPlugin.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx">
+      <HintPath>/home/owner/.nuget/packages/bepinex.baselib/5.4.21/lib/net35/BepInEx.dll</HintPath>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>/home/owner/.nuget/packages/harmonyx/2.10.2/lib/net35/0Harmony.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>/home/owner/.nuget/packages/unityengine/5.6.1/lib/net35/UnityEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>/home/owner/.nuget/packages/h3vr.gamelibs/0.118.1/lib/net35/Assembly-CSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="H3MP">
+      <HintPath>$(H3MPAssembly)</HintPath>
+    </Reference>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

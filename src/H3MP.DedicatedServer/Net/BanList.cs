@@ -11,6 +11,7 @@ public sealed class BanList
 {
     private readonly HashSet<IPAddress> _set = new();
     private readonly string? _path;
+    public string? LoadError { get; private set; }
 
     public BanList(string? path)
     {
@@ -29,42 +30,58 @@ public sealed class BanList
     public bool Add(IPAddress a)
     {
         bool added = _set.Add(Norm(a));
-        if (added) Save();
+        if (added)
+        {
+            try { Save(); }
+            catch { _set.Remove(Norm(a)); throw; }
+        }
         return added;
     }
 
     public bool Remove(IPAddress a)
     {
         bool removed = _set.Remove(Norm(a));
-        if (removed) Save();
+        if (removed)
+        {
+            try { Save(); }
+            catch { _set.Add(Norm(a)); throw; }
+        }
         return removed;
     }
 
     private void Load()
     {
-        if (_path == null || !File.Exists(_path)) return;
-        foreach (string raw in File.ReadAllLines(_path))
+        if (_path == null) return;
+        if (Directory.Exists(_path))
         {
-            string line = raw;
-            int hash = line.IndexOf('#');
-            if (hash >= 0) line = line[..hash];
-            line = line.Trim();
-            if (line.Length > 0 && IPAddress.TryParse(line, out var ip)) _set.Add(Norm(ip));
+            LoadError = "path is a directory, not a ban file";
+            return;
+        }
+        if (!File.Exists(_path)) return;
+        try
+        {
+            foreach (string raw in File.ReadAllLines(_path))
+            {
+                string line = raw;
+                int hash = line.IndexOf('#');
+                if (hash >= 0) line = line[..hash];
+                line = line.Trim();
+                if (line.Length > 0 && IPAddress.TryParse(line, out var ip)) _set.Add(Norm(ip));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LoadError = ex.Message;
         }
     }
 
     private void Save()
     {
         if (_path == null) return;
-        try
-        {
-            string tmp = _path + ".tmp";
-            File.WriteAllLines(tmp, All.Select(a => a.ToString()));
-            File.Move(tmp, _path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The ban still applies for this run; it just won't survive a restart.
-        }
+        string fullPath = Path.GetFullPath(_path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        string tmp = fullPath + ".tmp";
+        File.WriteAllLines(tmp, All.Select(a => a.ToString()));
+        File.Move(tmp, fullPath, overwrite: true);
     }
 }

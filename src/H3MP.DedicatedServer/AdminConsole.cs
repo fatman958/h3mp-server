@@ -26,6 +26,7 @@ internal sealed class AdminConsole
         "  ban <id|ip>     ban an IP (a slot id means that client's IP) and disconnect it\n" +
         "  unban <ip>      remove a ban\n" +
         "  bans            list banned IPs\n" +
+        "  packets         show unhandled and experimental-relay packet counts\n" +
         "  metrics         show server metrics\n" +
         "  stop            shut the server down";
 
@@ -39,6 +40,7 @@ internal sealed class AdminConsole
             case "help": case "?": return Help;
             case "status": return Status();
             case "bans": return Bans();
+            case "packets": return PacketDiagnostics();
             case "metrics": return Metrics();
             case "stop": case "quit": case "exit": _requestStop(); return "Stopping...";
 
@@ -63,7 +65,13 @@ internal sealed class AdminConsole
                 else if (IPAddress.TryParse(parts[1], out var parsed)) ip = BanList.Norm(parsed);
                 else return "usage: ban <id|ip>";
 
-                bool added = _server.Bans.Add(ip);
+                bool added;
+                try { added = _server.Bans.Add(ip); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    _server.Log.Error($"Could not persist ban for {ip}: {ex.Message}");
+                    return $"Could not persist ban for {ip}; it was not applied: {ex.Message}";
+                }
                 int dropped = _server.DisconnectAddress(ip, "banned by admin");
                 return $"{(added ? "Banned" : "Already banned:")} {ip}. Disconnected {dropped} client(s).";
             }
@@ -71,7 +79,13 @@ internal sealed class AdminConsole
             case "unban":
             {
                 if (parts.Length != 2 || !IPAddress.TryParse(parts[1], out var ip)) return "usage: unban <ip>";
-                return _server.Bans.Remove(BanList.Norm(ip)) ? $"Unbanned {BanList.Norm(ip)}." : $"{BanList.Norm(ip)} was not banned.";
+                var normalized = BanList.Norm(ip);
+                try { return _server.Bans.Remove(normalized) ? $"Unbanned {normalized}." : $"{normalized} was not banned."; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    _server.Log.Error($"Could not persist ban removal for {normalized}: {ex.Message}");
+                    return $"Could not persist unban for {normalized}; the ban remains: {ex.Message}";
+                }
             }
 
             default: return $"Unknown command \"{Logger.Clean(parts[0])}\". Type help.";
@@ -105,8 +119,32 @@ internal sealed class AdminConsole
     {
         int players = _server.PlayerCount;
         int objects = _server.Objects.Count;
+        int syncWaiters = _server.PendingObjectSyncCount;
         int unhandledKinds = _server.UnhandledCounts.Count;
         long unhandledPackets = _server.UnhandledCounts.Values.Sum();
-        return $"players={players}\nobjects={objects}\nunhandled_packet_kinds={unhandledKinds}\nunhandled_packets={unhandledPackets}";
+        return $"players={players}\nobjects={objects}\nobject_sync_waiters={syncWaiters}\nunhandled_packet_kinds={unhandledKinds}\nunhandled_packets={unhandledPackets}\nudp_send_queue_drops={_server.UdpSendQueueDrops}";
+    }
+
+    private string PacketDiagnostics()
+    {
+        var lines = new List<string>();
+        AddCounts("Unhandled", _server.UnhandledCounts);
+        AddCounts("Tracked-object controller routed", _server.ControllerRoutedCounts);
+        AddCounts("Validated tracked-object room routed", _server.TrackedRoomRoutedCounts);
+        AddCounts("Experimental passthrough", _server.PassthroughCounts);
+        return lines.Count == 0 ? "No unhandled, tracked-object-routed, or passthrough packets have been observed." : string.Join("\n", lines);
+
+        void AddCounts(string label, IReadOnlyDictionary<int, long> counts)
+        {
+            if (counts.Count == 0) return;
+            lines.Add(label + ":");
+            foreach (var (id, count) in counts.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key).Take(20))
+            {
+                string name = Enum.IsDefined(typeof(Protocol.ClientPackets), id)
+                    ? ((Protocol.ClientPackets)id).ToString()
+                    : id.ToString();
+                lines.Add($"  {name} ({id}): {count}");
+            }
+        }
     }
 }

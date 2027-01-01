@@ -1,0 +1,52 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{1E8A6970-1890-496F-B379-EEC6EF6127D1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "H3MP.DedicatedServer", "src\H3MP.DedicatedServer\H3MP.DedicatedServer.csproj", "{9601E3E3-D549-4BE3-AAEB-E46488647C79}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{DB2C3C8B-2FF9-4664-9557-49B5D24BC970}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "H3MP.ClientEmulator", "tools\H3MP.ClientEmulator\H3MP.ClientEmulator.csproj", "{5FBB7256-116C-4D74-AAF5-FE266C682DE9}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{2210C9F1-1F5A-4FDE-8EE0-DF82DA6CD17E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "H3MP.SelfTest", "tests\H3MP.SelfTest\H3MP.SelfTest.csproj", "{36C7E289-2BBC-46A2-A5F3-80CA16D9DE47}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "H3MP.LaserSyncTest", "tests\H3MP.LaserSyncTest\H3MP.LaserSyncTest.csproj", "{209D5389-2836-41ED-8CE7-999973A2A268}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9601E3E3-D549-4BE3-AAEB-E46488647C79}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9601E3E3-D549-4BE3-AAEB-E46488647C79}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9601E3E3-D549-4BE3-AAEB-E46488647C79}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9601E3E3-D549-4BE3-AAEB-E46488647C79}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5FBB7256-116C-4D74-AAF5-FE266C682DE9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5FBB7256-116C-4D74-AAF5-FE266C682DE9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5FBB7256-116C-4D74-AAF5-FE266C682DE9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5FBB7256-116C-4D74-AAF5-FE266C682DE9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{36C7E289-2BBC-46A2-A5F3-80CA16D9DE47}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{36C7E289-2BBC-46A2-A5F3-80CA16D9DE47}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{36C7E289-2BBC-46A2-A5F3-80CA16D9DE47}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{36C7E289-2BBC-46A2-A5F3-80CA16D9DE47}.Release|Any CPU.Build.0 = Release|Any CPU
+		{209D5389-2836-41ED-8CE7-999973A2A268}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{209D5389-2836-41ED-8CE7-999973A2A268}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{209D5389-2836-41ED-8CE7-999973A2A268}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{209D5389-2836-41ED-8CE7-999973A2A268}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{9601E3E3-D549-4BE3-AAEB-E46488647C79} = {1E8A6970-1890-496F-B379-EEC6EF6127D1}
+		{5FBB7256-116C-4D74-AAF5-FE266C682DE9} = {DB2C3C8B-2FF9-4664-9557-49B5D24BC970}
+		{36C7E289-2BBC-46A2-A5F3-80CA16D9DE47} = {2210C9F1-1F5A-4FDE-8EE0-DF82DA6CD17E}
+		{209D5389-2836-41ED-8CE7-999973A2A268} = {2210C9F1-1F5A-4FDE-8EE0-DF82DA6CD17E}
+	EndGlobalSection
+EndGlobal

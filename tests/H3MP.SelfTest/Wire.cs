@@ -1,7 +1,11 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Channels;
+using H3MP.DedicatedServer.Net;
 using H3MP.DedicatedServer.Protocol;
 
 namespace H3MP.SelfTest;
@@ -14,11 +18,13 @@ sealed class W
 {
     private readonly MemoryStream _ms = new();
     private readonly BinaryWriter _bw;
+    public W(int id) { _bw = new BinaryWriter(_ms); _bw.Write(id); }
     public W(ClientPackets id) { _bw = new BinaryWriter(_ms); _bw.Write((int)id); }
     public W I(int v) { _bw.Write(v); return this; }
     public W L(long v) { _bw.Write(v); return this; }
     public W F(float v) { _bw.Write(v); return this; }
     public W Sh(short v) { _bw.Write(v); return this; }
+    public W By(byte v) { _bw.Write(v); return this; }
     public W B(bool v) { _bw.Write(v ? (byte)1 : (byte)0); return this; }
     public W S(string s) { var b = Encoding.ASCII.GetBytes(s); _bw.Write(b.Length); _bw.Write(b); return this; }
     public W V(float x, float y, float z) => F(x).F(y).F(z);
@@ -38,6 +44,7 @@ sealed class R
     public long L() => _br.ReadInt64();
     public float F() => _br.ReadSingle();
     public short Sh() => _br.ReadInt16();
+    public ushort USh() => _br.ReadUInt16();
     public byte By() => _br.ReadByte();
     public bool B() => _br.ReadByte() != 0;
     public string S() { int n = _br.ReadInt32(); return Encoding.ASCII.GetString(_br.ReadBytes(n)); }
@@ -50,19 +57,35 @@ sealed class TestClient : IDisposable
     public readonly Channel<(int id, byte[] body)> Tcp = Channel.CreateUnbounded<(int, byte[])>();
     public readonly Channel<(int id, byte[] body)> Udp = Channel.CreateUnbounded<(int, byte[])>();
     public int BadUdpFraming;
+    public int BadTcpFraming;
     public bool TcpClosed;
+    public UdpSessionCrypto? UdpCrypto;
+    public UdpSessionCrypto? TcpCrypto;
+    public string? UdpChallenge;
+    public byte[]? LastSecureUdpDatagram;
 
     private readonly TcpClient _tcp = new();
     private readonly UdpClient _udp = new(new IPEndPoint(IPAddress.Loopback, 0));
     private readonly CancellationTokenSource _cts = new();
-    private NetworkStream _ns = null!;
+    private Stream _ns = null!;
 
-    public static async Task<TestClient> ConnectAsync(int port)
+    public static async Task<TestClient> ConnectAsync(
+        int port, bool useTls = false, bool trustTestCertificate = false)
     {
         var c = new TestClient();
         await c._tcp.ConnectAsync(IPAddress.Loopback, port);
         c._tcp.NoDelay = true;
-        c._ns = c._tcp.GetStream();
+        if (useTls)
+        {
+            var tls = new SslStream(c._tcp.GetStream(), false,
+                (_, certificate, _, errors) => trustTestCertificate
+                    ? certificate != null
+                    : certificate != null && errors == SslPolicyErrors.None);
+            await tls.AuthenticateAsClientAsync("localhost", new X509CertificateCollection(),
+                SslProtocols.Tls12, checkCertificateRevocation: false);
+            c._ns = tls;
+        }
+        else c._ns = c._tcp.GetStream();
         c._udp.Connect(IPAddress.Loopback, port);
         _ = Task.Run(c.TcpLoop);
         _ = Task.Run(c.UdpLoop);
@@ -91,6 +114,16 @@ sealed class TestClient : IDisposable
             int len = BitConverter.ToInt32(lenBuf);
             var body = new byte[len];
             if (!await ReadExact(body, len)) break;
+            if (TcpCrypto != null)
+            {
+                if (TcpCrypto.TryDecryptServerRecord(Id, body, out byte[] plaintext) !=
+                    UdpDecryptStatus.Success)
+                {
+                    BadTcpFraming++;
+                    break;
+                }
+                body = plaintext;
+            }
             Tcp.Writer.TryWrite((BitConverter.ToInt32(body, 0), body[4..]));
         }
         TcpClosed = true;
@@ -103,6 +136,16 @@ sealed class TestClient : IDisposable
         {
             byte[] d;
             try { d = (await _udp.ReceiveAsync(_cts.Token)).Buffer; } catch { return; }
+            if (UdpCrypto != null)
+            {
+                if (UdpCrypto.TryDecryptServerDatagram(Id, d, out byte[] plaintext) !=
+                    UdpDecryptStatus.Success)
+                {
+                    BadUdpFraming++;
+                    continue;
+                }
+                d = plaintext;
+            }
             if (d.Length < 8 || BitConverter.ToInt32(d, 0) != d.Length - 4 ||
                 BitConverter.ToInt32(d, 4) != (int)ServerPackets.batchedPacket) { BadUdpFraming++; continue; }
             int off = 8;
@@ -115,13 +158,31 @@ sealed class TestClient : IDisposable
         }
     }
 
-    public async Task SendTcp(byte[] framed) { await _ns.WriteAsync(framed); await _ns.FlushAsync(); }
+    public async Task SendTcp(byte[] framed)
+    {
+        if (TcpCrypto != null)
+        {
+            if (framed.Length < sizeof(int) * 2 ||
+                BitConverter.ToInt32(framed) != framed.Length - sizeof(int))
+                throw new InvalidDataException("Attempted to send malformed test TCP framing.");
+            byte[] record = TcpCrypto.EncryptClientRecord(Id, framed[sizeof(int)..]);
+            framed = new byte[sizeof(int) + record.Length];
+            BitConverter.GetBytes(record.Length).CopyTo(framed, 0);
+            record.CopyTo(framed, sizeof(int));
+        }
+        await SendTcpRaw(framed);
+    }
+
+    public async Task SendTcpPlain(byte[] framed) => await SendTcpRaw(framed);
     public async Task SendTcpRaw(byte[] bytes) { await _ns.WriteAsync(bytes); await _ns.FlushAsync(); }
 
     /// <summary>Client -> server UDP: [int clientId][int len][payload]</summary>
     public void SendUdp(byte[] framedPacket)
     {
-        var d = BitConverter.GetBytes(Id).Concat(framedPacket).ToArray();
+        var d = UdpCrypto == null
+            ? BitConverter.GetBytes(Id).Concat(framedPacket).ToArray()
+            : UdpCrypto.EncryptClientDatagram(Id, framedPacket);
+        if (UdpCrypto != null) LastSecureUdpDatagram = d;
         _udp.Send(d, d.Length);
     }
     /// <summary>
@@ -130,16 +191,29 @@ sealed class TestClient : IDisposable
     /// </summary>
     public void SendUdpBatched(params byte[][] framedItems)
     {
-        var ms = new MemoryStream();
-        var bw = new BinaryWriter(ms);
-        bw.Write(Id);
-        bw.Write(4 + framedItems.Sum(i => i.Length));
-        bw.Write((int)ClientPackets.batchedPacket);
-        foreach (var it in framedItems) bw.Write(it);
-        _udp.Send(ms.ToArray(), (int)ms.Length);
+        var payload = new W(ClientPackets.batchedPacket).Raw(framedItems.SelectMany(i => i).ToArray());
+        SendUdp(payload.Framed());
     }
 
-    public void UdpHello() { var d = BitConverter.GetBytes(Id); _udp.Send(d, d.Length); }
+    public void SendRawUdp(byte[] datagram) => _udp.Send(datagram, datagram.Length);
+
+    public void UdpHello()
+    {
+        if (UdpCrypto != null)
+        {
+            SendUdp(new W(ClientPackets.batchedPacket).Framed());
+            return;
+        }
+        var d = BitConverter.GetBytes(Id);
+        _udp.Send(d, d.Length);
+    }
+
+    public void EnableSecureTransport(string password, string challenge)
+    {
+        UdpChallenge = challenge;
+        UdpCrypto = UdpSessionCrypto.Derive(password, challenge, "UDP");
+        TcpCrypto = UdpSessionCrypto.Derive(password, challenge, "TCP");
+    }
 
     public static async Task<(int id, byte[] body)?> Next(Channel<(int, byte[])> ch, int ms)
     {

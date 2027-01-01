@@ -28,11 +28,15 @@ analysis, then hand-review the ones with extra logic (damage goes to the *contro
 ## Phase 4: Take & Hold + spectator hosts (47 + 4)
 `TNHInstance` state, controller election (a player's game runs TNH; the server picks/reassigns),
 `setTNHController`, hold/phase/token packets, spectator-host assignment.
-Needs a design decision: with no host player, who may create/start TNH instances?
+Implemented for the dedicated server as ephemeral session state and protocol relays. The creator
+must identify itself as the TNH host; the elected connected player runs Unity initialization and
+gameplay. Spectator-host registration/assignment and TNH coordination are packet-level only; there
+is no emulated player-0 Unity host.
 
 ## Phase 5: operations
-Index-server listing (`ISClient`, `h3mp.tommysoucy.vip`), mod-list enforcement, admin console/kick/ban,
-metrics, Dockerfile/systemd unit.
+Index-server listing, browser-password checks, and configured mod-list enforcement through browser
+listings are implemented. Direct-IP mod-list enforcement is unavailable in the current handshake.
+Admin console/kick/ban, metrics, Dockerfile/systemd unit are also present.
 
 ## Always
 Keep `gen-protocol.py` + `analyze-handlers.py` in the loop on every mod release, and extend
@@ -41,7 +45,17 @@ follow *upstream's* behavior, not just the server's).
 
 ## Status note
 Experimental implementation is present for phases 2-5 as described below:
-* Object and TNH packets use opaque passthrough plus a tracked-ID registry.
+* Object and TNH packets still rely partly on opaque passthrough plus a tracked-ID registry.
+* Controller departure now transfers tracked objects to a peer in the same room or removes them
+  when no peer remains. Player damage and breakable-glass damage use explicit target routing.
+* The dedicated server maintains ephemeral TNH session state and implements the mod's
+  session/settings/phase/hold/death/token packet family. Unity gameplay simulation and virtual
+  player-0 spectator-host authority remain outside the dedicated server.
 * Weapon, sosig, effect, and spectator packets use matching-name room relays.
 * Optional Prometheus-style `/metrics` and `/healthz` endpoints are available.
-* Index-server listing, mod-list enforcement, authentication, encryption, and UPnP still require protocol-specific upstream or external integration details.
+* Direct-IP mod-list enforcement and UPnP remain unimplemented. Browser mod-list requirements use
+  the existing index-server protocol. Game-protocol TLS and authenticated TCP/UDP
+  are implemented and required by default; legacy plaintext requires explicit opt-in.
+* The index-server password only gates browser joins. Direct-IP joins bypass that browser-password
+  check but still require `JoinPassword` in the secure default configuration.
+* Startup reports the H3MP 1.14.1 protocol target, but clients do not identify their version during join.

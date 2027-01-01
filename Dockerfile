@@ -1,5 +1,5 @@
 # Build:  docker build -t h3mp-server .
-# Run:    docker run -d --name h3mp -p 7863:7863/tcp -p 7863/udp:7863/udp -v h3mp-data:/data h3mp-server
+# Run:    docker run -d --name h3mp -p 7863:7863/tcp -p 7863:7863/udp -v h3mp-data:/data h3mp-server
 #   (publish BOTH tcp and udp; the game needs both on the same port)
 # Admin console: `docker attach h3mp` only works if started with -i; otherwise manage via config + bans.txt in /data.
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build

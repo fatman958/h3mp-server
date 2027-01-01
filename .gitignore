@@ -1,0 +1,11 @@
+bin/
+obj/
+*.user
+.vs/
+logs/
+*.pdb
+*.tmp
+TestResults/
+artifacts/
+./README.md
+tools/H3MP.ClientEmulator/README.md

@@ -1,0 +1,9 @@
+{
+  "name": "H3MPV2",
+  "version_number": "2.3.0",
+  "website_url": "https://github.com/fatman958/h3mp-server",
+  "description": "H3MP 1.14.1 side mod: secure transport, reconnect, parties, chat, votes, profiles, overlays, loadouts, and TNH features.",
+  "dependencies": [
+    "BepInEx-BepInExPack_H3VR-5.4.1700"
+  ]
+}

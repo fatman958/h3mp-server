@@ -1,13 +1,13 @@
 {
-  "_comment": "H3MP Dedicated Server Pterodactyl egg. Provide a direct HTTPS URL to a source ZIP when creating a server.",
+  "_comment": "H3MP Dedicated Server Pterodactyl egg for H3MP 1.14.1, secure transport, and H3MPV2 2.3.0 side features.",
   "meta": {
     "version": "PTDL_v2",
     "update_url": null
   },
-  "exported_at": "2026-11-26T20:38:00+00:00",
+  "exported_at": "2026-12-27T00:53:16+00:00",
   "name": "H3MP Dedicated Server",
   "author": "maintainer@h3mp-server.invalid",
-  "description": "Standalone .NET 8 dedicated server for the H3MP mod. Import this egg, provide a source ZIP URL, and allocate the game port for both TCP and UDP.",
+  "description": "Standalone .NET 8 dedicated server for H3MP 1.14.1 with secure TCP/UDP, TNH side features, reconnects, parties, profiles, and moderation. Allocate the game port for both TCP and UDP.",
   "features": null,
   "docker_images": {
     "Pterodactyl Debian (self-contained .NET 8)": "ghcr.io/pterodactyl/yolks:debian"
@@ -22,20 +22,110 @@
   },
   "scripts": {
     "installation": {
-      "script": "#!/bin/bash\nset -euo pipefail\n\nif [[ -z \"${SOURCE_URL:-}\" ]]; then\n  echo \"ERROR: Set SOURCE_URL to a direct HTTPS URL for a ZIP of the H3MP dedicated-server source.\" >&2\n  exit 1\nfi\ncase \"$SOURCE_URL\" in\n  https://*) ;;\n  *) echo \"ERROR: SOURCE_URL must use HTTPS.\" >&2; exit 1 ;;\nesac\n\napt-get update\nDEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl unzip\nrm -rf /var/lib/apt/lists/*\nmkdir -p /mnt/server /tmp/h3mp-source\ncurl --fail --location --retry 3 --silent --show-error \"$SOURCE_URL\" --output /tmp/h3mp-source.zip\nunzip -q /tmp/h3mp-source.zip -d /tmp/h3mp-source\nPROJECT_FILE=\"$(find /tmp/h3mp-source -type f -path '*/src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj' -print -quit)\"\nif [[ -z \"$PROJECT_FILE\" ]]; then\n  echo \"ERROR: Source ZIP does not contain src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj.\" >&2\n  exit 1\nfi\n\ncase \"$(uname -m)\" in\n  x86_64) RUNTIME_ID=linux-x64 ;;\n  aarch64|arm64) RUNTIME_ID=linux-arm64 ;;\n  *) echo \"ERROR: Unsupported installer architecture: $(uname -m).\" >&2; exit 1 ;;\nesac\n\n            dotnet publish \"$PROJECT_FILE\" --configuration Release --output /mnt/server --runtime \"$RUNTIME_ID\" --self-contained true -p:RestoreSources=https://api.nuget.org/v3/index.json -p:PublishSingleFile=true -p:InvariantGlobalization=true\nif [[ ! -s /mnt/server/H3MP.DedicatedServer ]]; then\n  echo \"ERROR: dotnet publish did not produce the self-contained H3MP.DedicatedServer executable.\" >&2\n  exit 1\nfi\nchmod +x /mnt/server/H3MP.DedicatedServer\nmkdir -p /mnt/server/logs\nrm -rf /tmp/h3mp-source /tmp/h3mp-source.zip\necho \"H3MP Dedicated Server installed successfully.\"",
+      "script": "#!/bin/bash\nset -euo pipefail\n\nif [[ -z \"${SOURCE_URL:-}\" ]]; then\n  echo \"ERROR: Set SOURCE_URL to a direct HTTPS URL for a ZIP of the H3MP dedicated-server source.\" >&2\n  exit 1\nfi\ncase \"$SOURCE_URL\" in\n  https://*) ;;\n  *) echo \"ERROR: SOURCE_URL must use HTTPS.\" >&2; exit 1 ;;\nesac\ncase \"$SOURCE_URL\" in\n  */refs/heads/*) echo \"ERROR: SOURCE_URL must pin a commit SHA or release tag, not a mutable branch.\" >&2; exit 1 ;;\nesac\nif [[ -z \"${SOURCE_SHA256:-}\" ]]; then\n  echo \"ERROR: SOURCE_SHA256 is required for an integrity-checked install.\" >&2\n  exit 1\nfi\n\napt-get update\nDEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl unzip\nrm -rf /var/lib/apt/lists/*\nmkdir -p /mnt/server /tmp/h3mp-source\ncurl --fail --location --retry 3 --silent --show-error \"$SOURCE_URL\" --output /tmp/h3mp-source.zip\nACTUAL_SHA256=\"$(sha256sum /tmp/h3mp-source.zip | awk '{print $1}')\"\nif [[ \"${ACTUAL_SHA256,,}\" != \"${SOURCE_SHA256,,}\" ]]; then\n  echo \"ERROR: SOURCE_SHA256 mismatch: expected $SOURCE_SHA256, got $ACTUAL_SHA256.\" >&2\n  exit 1\nfi\nunzip -q /tmp/h3mp-source.zip -d /tmp/h3mp-source\nPROJECT_FILE=\"$(find /tmp/h3mp-source -type f -path '*/src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj' -print -quit)\"\nif [[ -z \"$PROJECT_FILE\" ]]; then\n  echo \"ERROR: Source ZIP does not contain src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj.\" >&2\n  exit 1\nfi\n\ncase \"$(uname -m)\" in\n  x86_64) RUNTIME_ID=linux-x64 ;;\n  aarch64|arm64) RUNTIME_ID=linux-arm64 ;;\n  *) echo \"ERROR: Unsupported installer architecture: $(uname -m).\" >&2; exit 1 ;;\nesac\n\n      dotnet publish \"$PROJECT_FILE\" --configuration Release --output /mnt/server --runtime \"$RUNTIME_ID\" --self-contained true -p:RestoreSources=https://api.nuget.org/v3/index.json -p:PublishSingleFile=true -p:InvariantGlobalization=true\nif [[ -n \"${H3MPV2_PACKAGE_URL:-}\" ]]; then\n  case \"$H3MPV2_PACKAGE_URL\" in\n    https://*) ;;\n    *) echo \"ERROR: H3MPV2_PACKAGE_URL must use HTTPS.\" >&2; exit 1 ;;\n  esac\n  if [[ -z \"${H3MPV2_PACKAGE_SHA256:-}\" ]]; then\n    echo \"ERROR: H3MPV2_PACKAGE_SHA256 is required when H3MPV2_PACKAGE_URL is set.\" >&2; exit 1\n  fi\n  mkdir -p /mnt/server/client-package\n  curl --fail --location --retry 3 --silent --show-error \"$H3MPV2_PACKAGE_URL\" --output /mnt/server/client-package/H3MPV2-2.3.0.zip\n  ACTUAL_PACKAGE_SHA256=\"$(sha256sum /mnt/server/client-package/H3MPV2-2.3.0.zip | awk '{print $1}')\"\n  if [[ \"${ACTUAL_PACKAGE_SHA256,,}\" != \"${H3MPV2_PACKAGE_SHA256,,}\" ]]; then\n    echo \"ERROR: H3MPV2 package SHA-256 mismatch: expected $H3MPV2_PACKAGE_SHA256, got $ACTUAL_PACKAGE_SHA256.\" >&2\n    exit 1\n  fi\nfi\nif [[ ! -s /mnt/server/H3MP.DedicatedServer ]]; then\n  echo \"ERROR: dotnet publish did not produce the self-contained H3MP.DedicatedServer executable.\" >&2\n  exit 1\nfi\nchmod +x /mnt/server/H3MP.DedicatedServer\nmkdir -p /mnt/server/logs\nrm -rf /tmp/h3mp-source /tmp/h3mp-source.zip\necho \"H3MP Dedicated Server installed successfully.\"",
       "container": "mcr.microsoft.com/dotnet/sdk:8.0",
       "entrypoint": "bash"
     }
   },
   "variables": [
     {
+      "name": "Server password (browser joins)",
+      "description": "Optional password for H3MP public-browser joins. Requires List on H3MP server browser = true; leave blank for no browser password. Direct joins use the separate secure transport secret.",
+      "env_variable": "SERVER_PASSWORD",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:128",
+      "field_type": "text"
+    },
+    {
+      "name": "Join password",
+      "description": "Required when secure TCP or UDP is enabled (default). Use a high-entropy secret of at least 16 UTF-8 bytes and set it in every H3MPV2 client. Leave blank only for explicit legacy mode.",
+      "env_variable": "JOIN_PASSWORD",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|min:16|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Require secure UDP",
+      "description": "Require negotiated authenticated and encrypted UDP. Disable only to allow insecure legacy clients.",
+      "env_variable": "UDP_ENCRYPTION_REQUIRED",
+      "default_value": "true",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "Require secure TCP",
+      "description": "Require negotiated authenticated and encrypted game TCP. Disable only to allow insecure legacy clients.",
+      "env_variable": "TCP_ENCRYPTION_REQUIRED",
+      "default_value": "true",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "Game TLS certificate path",
+      "description": "Server-relative path for the PKCS#12 certificate. If no file exists there, the server generates and persists a self-signed certificate.",
+      "env_variable": "GAME_TLS_CERTIFICATE_PATH",
+      "default_value": "game-server.pfx",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Game TLS certificate password",
+      "description": "Optional PKCS#12 password. Used for an uploaded certificate or to protect the generated certificate file; keep it secret.",
+      "env_variable": "GAME_TLS_CERTIFICATE_PASSWORD",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:1024",
+      "field_type": "text"
+    },
+    {
       "name": "Server source ZIP URL",
-      "description": "Direct HTTPS download URL for a ZIP of this server source tree. It must include src/H3MP.DedicatedServer/H3MP.DedicatedServer.csproj. Do not put credentials in the URL.",
+      "description": "Direct HTTPS source ZIP URL for a revision that supports the configured secure game TCP/TLS protocol. Pin a commit archive; mutable branch URLs are rejected.",
       "env_variable": "SOURCE_URL",
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|url",
+      "field_type": "text"
+    },
+    {
+      "name": "Source ZIP SHA-256",
+      "description": "Required SHA-256 checksum for SOURCE_URL. Obtain the exact archive checksum before installation.",
+      "env_variable": "SOURCE_SHA256",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|size:64|regex:/^[a-fA-F0-9]{64}$/",
+      "field_type": "text"
+    },
+    {
+      "name": "H3MPV2 package ZIP URL",
+      "description": "Optional HTTPS URL for H3MPV2-2.3.0.zip. The package is copied to the server directory for operator transfer to H3VR.",
+      "env_variable": "H3MPV2_PACKAGE_URL",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:2048",
+      "field_type": "text"
+    },
+    {
+      "name": "H3MPV2 package SHA-256",
+      "description": "Required with H3MPV2_PACKAGE_URL. SHA-256 checksum for the H3MPV2 2.3.0 side-mod package.",
+      "env_variable": "H3MPV2_PACKAGE_SHA256",
+      "default_value": "af371a4d7de0e690ae32e39b990c3f202845d9a84d41bd81aed353a4e684ab87",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:64|regex:/^([a-fA-F0-9]{64})?$/",
       "field_type": "text"
     },
     {
@@ -60,9 +150,9 @@
     },
     {
       "name": "Tick rate",
-      "description": "Server tick rate in Hz (1-255).",
+      "description": "Server tick rate in Hz (1-255). Recommended: 60 Hz for smoother pose relays; lower rates reduce network traffic.",
       "env_variable": "TICK_RATE",
-      "default_value": "20",
+      "default_value": "60",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|integer|min:1|max:255",
@@ -70,12 +160,112 @@
     },
     {
       "name": "Log level",
-      "description": "Minimum log verbosity.",
+      "description": "Minimum log verbosity. Trace (default) captures all diagnostic levels and packet metadata; packet-body hex stays off unless configured in Config.json.",
       "env_variable": "LOG_LEVEL",
-      "default_value": "Info",
+      "default_value": "Trace",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|in:Trace,Debug,Info,Warn,Error",
+      "field_type": "text"
+    },
+    {
+      "name": "List on H3MP server browser",
+      "description": "Register with the H3MP public index server. Password protection applies to browser joins; direct-IP joins bypass the index server.",
+      "env_variable": "INDEX_SERVER_ENABLED",
+      "default_value": "false",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "Use TLS for index server",
+      "description": "Use TLS 1.2/1.3 with certificate validation for index-server connections.",
+      "env_variable": "INDEX_SERVER_TLS_ENABLED",
+      "default_value": "true",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "H3MP index-server address",
+      "description": "Index-server hostname or IP address.",
+      "env_variable": "INDEX_SERVER_ADDRESS",
+      "default_value": "h3mp.tommysoucy.vip",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:253",
+      "field_type": "text"
+    },
+    {
+      "name": "H3MP index-server port",
+      "description": "Index-server TCP port.",
+      "env_variable": "INDEX_SERVER_PORT",
+      "default_value": "7862",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|min:1|max:65535",
+      "field_type": "text"
+    },
+    {
+      "name": "Allow legacy plaintext index connection",
+      "description": "Explicitly permits plaintext only for legacy index servers that do not support TLS.",
+      "env_variable": "INDEX_SERVER_ALLOW_PLAINTEXT",
+      "default_value": "false",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|boolean",
+      "field_type": "text"
+    },
+    {
+      "name": "Feature data file",
+      "description": "Persistent JSON file for profiles, loadouts, and run summaries.",
+      "env_variable": "FEATURE_DATA_FILE",
+      "default_value": "feature-data.json",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Feature protocol version",
+      "description": "Side-mod feature protocol version; must match the installed H3MPV2 package.",
+      "env_variable": "FEATURE_PROTOCOL_VERSION",
+      "default_value": "2.3",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:32|regex:/^[0-9.]+$/",
+      "field_type": "text"
+    },
+    {
+      "name": "Minimum side-mod version",
+      "description": "Minimum H3MPV2 side-mod version allowed to use feature packets.",
+      "env_variable": "MINIMUM_SIDE_MOD_VERSION",
+      "default_value": "2.3.0",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:32|regex:/^[0-9.]+$/",
+      "field_type": "text"
+    },
+    {
+      "name": "Reconnect grace seconds",
+      "description": "How long reconnect records remain valid after a disconnect.",
+      "env_variable": "RECONNECT_GRACE_SECONDS",
+      "default_value": "300",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|min:30|max:3600",
+      "field_type": "text"
+    },
+    {
+      "name": "Admin player IDs",
+      "description": "Comma-separated numeric player slots allowed to use server kick/ban feature commands.",
+      "env_variable": "ADMIN_PLAYER_IDS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:1024",
       "field_type": "text"
     }
   ]
